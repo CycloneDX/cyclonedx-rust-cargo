@@ -109,8 +109,9 @@ impl HashAlgorithm {
 pub fn validate_hash_value(value: &HashValue) -> Result<(), ValidationError> {
     static HASH_VALUE_REGEX: Lazy<Regex> = Lazy::new(|| {
         Regex::new(
-            r"^([a-fA-F0-9]{32})|([a-fA-F0-9]{40})|([a-fA-F0-9]{64})|([a-fA-F0-9]{96})|([a-fA-F0-9]{128})$",
-        ).expect("Failed to compile regex.")
+            r"^([a-fA-F0-9]{32}|[a-fA-F0-9]{40}|[a-fA-F0-9]{64}|[a-fA-F0-9]{96}|[a-fA-F0-9]{128})$",
+        )
+        .expect("Failed to compile regex.")
     });
 
     if !HASH_VALUE_REGEX.is_match(&value.0) {
@@ -165,5 +166,40 @@ mod test {
                 )]
             )
         );
+    }
+
+    #[test]
+    fn it_should_validate_hash_value_lengths() {
+        for len in [32, 40, 64, 96, 128] {
+            let value = HashValue("a".repeat(len));
+            assert!(
+                validate_hash_value(&value).is_ok(),
+                "{len} hex characters should be valid"
+            );
+        }
+
+        for len in [31, 33, 39, 41, 63, 65, 95, 97, 127, 129] {
+            let value = HashValue("a".repeat(len));
+            assert!(
+                validate_hash_value(&value).is_err(),
+                "{len} hex characters should be invalid"
+            );
+        }
+    }
+
+    #[test]
+    fn it_should_reject_hash_values_with_extra_characters() {
+        let sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        for value in [
+            format!("sha256:{sha256}"),
+            format!("{sha256} "),
+            format!(" {sha256}"),
+            format!("{sha256}zz"),
+        ] {
+            assert!(
+                validate_hash_value(&HashValue(value.clone())).is_err(),
+                "{value:?} should be invalid"
+            );
+        }
     }
 }
