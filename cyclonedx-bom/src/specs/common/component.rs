@@ -670,6 +670,7 @@ pub(crate) mod base {
         where
             Self: Sized,
         {
+            let _nesting = crate::xml::NestingGuard::enter(element_name)?;
             let component_type = attribute_or_error(element_name, attributes, TYPE_ATTR)?;
             let mime_type = optional_attribute(attributes, MIME_TYPE_ATTR).map(MimeType);
             let bom_ref = optional_attribute(attributes, BOM_REF_ATTR);

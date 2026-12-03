@@ -1,4 +1,5 @@
 use crate::errors::{XmlReadError, XmlWriteError};
+use std::cell::Cell;
 use std::io::{Read, Write};
 use xml::{
     attribute::OwnedAttribute,
@@ -648,30 +649,70 @@ pub(crate) fn read_lax_validation_tag<R: Read>(
     event_reader: &mut EventReader<R>,
     element: &OwnedName,
 ) -> Result<(), XmlReadError> {
-    let mut got_end_tag = false;
-    while !got_end_tag {
+    // Skips the element and everything inside it. This loops instead of recursing,
+    // so a deeply nested unknown element cannot overflow the stack.
+    let mut open_elements: Vec<OwnedName> = vec![element.clone()];
+    while let Some(current) = open_elements.last() {
         let next_element = event_reader
             .next()
-            .map_err(to_xml_read_error(&element.local_name))?;
+            .map_err(to_xml_read_error(&current.local_name))?;
 
         match next_element {
-            reader::XmlEvent::StartElement { name, .. } => {
-                read_lax_validation_tag(event_reader, &name)?
-            }
-            reader::XmlEvent::EndElement { name } if &name == element => {
-                got_end_tag = true;
+            reader::XmlEvent::StartElement { name, .. } => open_elements.push(name),
+            reader::XmlEvent::EndElement { name } if &name == current => {
+                open_elements.pop();
             }
             unexpected @ reader::XmlEvent::EndDocument => {
-                return Err(unexpected_element_error(element, unexpected))
+                return Err(unexpected_element_error(current, unexpected))
             }
             unexpected @ reader::XmlEvent::EndElement { .. } => {
-                return Err(unexpected_element_error(element, unexpected))
+                return Err(unexpected_element_error(current, unexpected))
             }
             _unknown => (),
         }
     }
 
     Ok(())
+}
+
+/// How deeply components and services may be nested inside each other when reading XML.
+///
+/// Reading nested components and services recurses, so without a limit a small document
+/// with a few thousand nested `<component>` elements overflows the stack and aborts the process.
+/// 32 levels is far deeper than real SBOMs nest, and still fits in a 2 MiB thread stack
+/// (the default for spawned threads and test threads) in a debug build.
+pub(crate) const MAX_NESTING_DEPTH: usize = 32;
+
+thread_local! {
+    static NESTING_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Counts one level of component or service nesting while it is alive.
+///
+/// Create one with [`NestingGuard::enter`] at the start of reading a recursive element.
+/// The level is released when the guard is dropped, including on early returns.
+pub(crate) struct NestingGuard(());
+
+impl NestingGuard {
+    pub(crate) fn enter(element: &OwnedName) -> Result<Self, XmlReadError> {
+        NESTING_DEPTH.with(|depth| {
+            let next = depth.get() + 1;
+            if next > MAX_NESTING_DEPTH {
+                return Err(XmlReadError::NestingTooDeep {
+                    element: element.local_name.clone(),
+                    max_depth: MAX_NESTING_DEPTH,
+                });
+            }
+            depth.set(next);
+            Ok(NestingGuard(()))
+        })
+    }
+}
+
+impl Drop for NestingGuard {
+    fn drop(&mut self) {
+        NESTING_DEPTH.with(|depth| depth.set(depth.get() - 1));
+    }
 }
 
 pub(crate) fn read_lax_validation_list_tag<R: Read, X: FromXml>(
