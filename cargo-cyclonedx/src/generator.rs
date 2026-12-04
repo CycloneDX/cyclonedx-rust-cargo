@@ -109,7 +109,7 @@ pub struct SbomGenerator {
     workspace_root: Utf8PathBuf,
     crate_hashes: HashMap<cargo_metadata::PackageId, Checksum>,
     package_refs: PackageRefs,
-    reproducible: bool,
+    source_date_epoch: Option<String>,
 }
 
 /// Contains a map from `bom_ref` of a subcomponent to the kinds of Cargo targets it has,
@@ -160,7 +160,7 @@ impl SbomGenerator {
 
             // TODO: make it part of SBOM config instead in the next semver break
             // due to https://github.com/PyO3/maturin/issues/3091
-            let reproducible = std::env::var("SOURCE_DATE_EPOCH").is_ok();
+            let source_date_epoch = std::env::var("SOURCE_DATE_EPOCH").ok();
             let generator = SbomGenerator {
                 config: config.clone(),
                 workspace_root: meta.workspace_root.to_owned(),
@@ -170,9 +170,9 @@ impl SbomGenerator {
                     &dependencies,
                     &pruned_resolve,
                     &meta.workspace_root,
-                    reproducible,
+                    source_date_epoch.is_some(),
                 ),
-                reproducible,
+                source_date_epoch,
             };
             let (bom, target_kinds) =
                 generator.create_bom(member, &dependencies, &pruned_resolve, &dep_kinds)?;
@@ -199,9 +199,10 @@ impl SbomGenerator {
         dep_kinds: &DependencyKindMap,
     ) -> Result<(Bom, TargetKinds), GeneratorError> {
         let mut bom = Bom::default();
+        let reproducible = self.source_date_epoch.is_some();
 
         // If we're in reproducible build mode, do not include the random serial number
-        if self.reproducible {
+        if reproducible {
             bom.serial_number = None;
         }
 
@@ -212,7 +213,7 @@ impl SbomGenerator {
             .filter(|p| &p.id != package)
             .map(|component| self.create_component(component, root_package, dep_kinds))
             .collect();
-        if self.reproducible {
+        if reproducible {
             // Cargo's package IDs can sort differently when a checkout moves.
             components.sort_unstable_by(|a, b| a.bom_ref.cmp(&b.bom_ref));
         }
@@ -226,7 +227,7 @@ impl SbomGenerator {
         bom.dependencies = Some(create_dependencies(
             resolve,
             &self.package_refs,
-            self.reproducible,
+            reproducible,
         ));
 
         Ok((bom, target_kinds))
@@ -546,9 +547,9 @@ impl SbomGenerator {
         // If we're in reproducible build mode, use a fixed timestam provided by the environment.
         // This is needed for Linux distributions: https://github.com/CycloneDX/cyclonedx-rust-cargo/issues/850
         // Specification: https://reproducible-builds.org/docs/source-date-epoch/
-        if let Ok(timestamp) = std::env::var("SOURCE_DATE_EPOCH") {
+        if let Some(timestamp) = self.source_date_epoch.as_deref() {
             let timestamp =
-                i64::from_str_radix(&timestamp, 10).expect("Invalid reproducible build timestamp");
+                i64::from_str_radix(timestamp, 10).expect("Invalid reproducible build timestamp");
             let datetime = time::OffsetDateTime::from_unix_timestamp(timestamp).unwrap();
             let time_str = datetime
                 .format(&time::format_description::well_known::Iso8601::DEFAULT)
@@ -797,7 +798,8 @@ fn redact_local_source(
     let qualifier = match kind {
         "git" => {
             let mut vcs_url = format!("git+{LOCAL_SOURCE_URL}");
-            if let Some((_, commit)) = url.split_once('#') {
+            // Cargo can emit an unescaped '#' in a branch or tag name.
+            if let Some((_, commit)) = url.rsplit_once('#') {
                 reference.push('#');
                 reference.push_str(commit);
                 vcs_url.push('@');
@@ -845,6 +847,18 @@ fn assign_package_refs(
         return refs;
     }
 
+    // Cargo normalizes '-' to '_' in dependency names. When names collide,
+    // distinguish build, runtime and target-specific edges before comparing paths.
+    fn edge_kinds(dep: &NodeDep) -> impl Ord + '_ {
+        let mut kinds: Vec<_> = dep
+            .dep_kinds
+            .iter()
+            .map(|info| (PrivateDepKind::from(&info.kind), &info.target))
+            .collect();
+        kinds.sort_unstable();
+        kinds
+    }
+
     // Sort each node's dependencies before queuing them so Cargo's input order
     // can't affect the suffixes. Only the final tie-breaker (the Cargo ID)
     // can depend on the absolute path of a local source.
@@ -867,6 +881,7 @@ fn assign_package_refs(
             a.name
                 .cmp(&b.name)
                 .then_with(|| refs[&a.pkg].0.cmp(&refs[&b.pkg].0))
+                .then_with(|| edge_kinds(a).cmp(&edge_kinds(b)))
                 .then_with(|| a.pkg.cmp(&b.pkg))
         });
         queue.extend(deps.into_iter().map(|dep| &dep.pkg));
@@ -1286,88 +1301,99 @@ mod test {
 
     #[test]
     fn redact_explicit_file_urls_in_reproducible_builds() {
-        let mut package: Package =
+        let mut pkg: Package =
             serde_json::from_str(include_str!("../tests/fixtures/git_package.json")).unwrap();
-        for (source, expected_ref, expected_qualifier) in [
-            (
-                "directory+file:///vendor",
-                "directory:auditable-extract@0.3.2",
-                ("download_url", "file:///local"),
-            ),
-            (
-                "local-registry+file:///index",
-                "local-registry:auditable-extract@0.3.2",
-                ("repository_url", "file:///local"),
-            ),
-            (
-                "registry+file:///index",
-                "registry:auditable-extract@0.3.2",
-                ("repository_url", "file:///local"),
-            ),
-            (
-                "git+file:///repo?branch=main#abc123",
-                "git:auditable-extract@0.3.2#abc123",
-                ("vcs_url", "git+file:///local@abc123"),
-            ),
+        let mut redact = |source: &str| {
+            pkg.source.as_mut().unwrap().repr = source.into();
+            redact_local_source(&pkg, "/workspace".as_ref(), true)
+        };
+
+        for (kind, key) in [
+            ("directory", "download_url"),
+            ("local-registry", "repository_url"),
+            ("registry", "repository_url"),
         ] {
-            package.source.as_mut().unwrap().repr = source.into();
-            let (reference, qualifier) = redact_local_source(&package, "/workspace".as_ref(), true);
-            let (key, url) = qualifier.unwrap();
-            assert_eq!(reference, expected_ref);
-            assert_eq!((key, url.as_str()), expected_qualifier);
+            let (reference, qualifier) = redact(&format!("{kind}+file:///vendor"));
+            assert_eq!(reference, format!("{kind}:auditable-extract@0.3.2"));
+            assert_eq!(qualifier, Some((key, "file:///local".into())));
         }
+
+        let (reference, qualifier) = redact("git+file:///repo?branch=topic#123#abc123");
+        assert_eq!(reference, "git:auditable-extract@0.3.2#abc123");
+        assert_eq!(
+            qualifier,
+            Some(("vcs_url", "git+file:///local@abc123".into()))
+        );
+    }
+
+    fn id(s: &str) -> PackageId {
+        PackageId { repr: s.into() }
+    }
+
+    // Cargo normalizes both aliases to `copy_one`. The extra edge from
+    // `parent` to the normal copy makes a swap visible in the output graph.
+    fn collision_graph(normal: &str, build: &str) -> (PackageRefs, Dependencies) {
+        use serde_json::json;
+
+        let nodes = json!([
+            {"id": "root", "dependencies": [], "deps": [
+                {"name": "copy_one", "pkg": normal, "dep_kinds": [{"kind": "normal"}]},
+                {"name": "copy_one", "pkg": build, "dep_kinds": [{"kind": "build"}]},
+                {"name": "parent", "pkg": "parent"},
+            ]},
+            {"id": "parent", "dependencies": [], "deps": [{"name": "shared", "pkg": normal}]},
+            {"id": normal, "dependencies": []},
+            {"id": build, "dependencies": []},
+        ]);
+        let mut resolve = index_resolve(serde_json::from_value(nodes).unwrap());
+        let template: Package =
+            serde_json::from_str(include_str!("../tests/fixtures/workspace_package.json")).unwrap();
+        let mut packages = PackageMap::new();
+        for node in resolve.values_mut() {
+            node.dependencies = node.deps.iter().map(|dep| dep.pkg.clone()).collect();
+
+            let key = node.id.repr.as_str();
+            let shared = key == normal || key == build;
+            let mut pkg = template.clone();
+            pkg.id = node.id.clone();
+            pkg.name = if shared { "shared" } else { key }.parse().unwrap();
+            pkg.source = shared.then(|| cargo_metadata::Source {
+                repr: format!("git+file:///{key}#abc123"),
+            });
+            packages.insert(pkg.id.clone(), pkg);
+        }
+
+        let workspace = Utf8Path::new("/workspace");
+        let refs = assign_package_refs(&id("root"), &packages, &resolve, workspace, true);
+        let edges = create_dependencies(&resolve, &refs, true);
+        (refs, edges)
     }
 
     #[test]
     fn colliding_refs_preserve_dependency_edges() {
-        use serde_json::json;
-
-        let mut pkg: Package =
-            serde_json::from_str(include_str!("../tests/fixtures/workspace_package.json")).unwrap();
-        let id = |s: &str| PackageId { repr: s.into() };
-        let mut packages = PackageMap::new();
-        let mut resolve = ResolveMap::new();
-        for (key, name, children) in [
-            ("root", "root", &["parent", "direct"][..]),
-            ("parent", "parent", &["nested"]),
-            ("direct", "shared", &[]),
-            ("nested", "shared", &[]),
-        ] {
-            pkg.id = id(key);
-            pkg.name = name.parse().unwrap();
-            pkg.source = (name == "shared").then(|| cargo_metadata::Source {
-                repr: format!("git+file:///{key}#abc123"),
-            });
-            packages.insert(id(key), pkg.clone());
-
-            let deps: Vec<_> = children
-                .iter()
-                .map(|c| json!({"name": c, "pkg": c}))
-                .collect();
-            let node = json!({"id": key, "dependencies": children, "deps": deps});
-            resolve.insert(id(key), serde_json::from_value(node).unwrap());
-        }
-
-        let refs = assign_package_refs(
-            &id("root"),
-            &packages,
-            &resolve,
-            "/workspace".as_ref(),
-            true,
-        );
+        let (refs, deps) = collision_graph("a", "z");
         let reference = |key: &str| refs[&id(key)].0.as_str();
-        let edges: HashMap<_, _> = create_dependencies(&resolve, &refs, true)
+        let edges: HashMap<_, _> = deps
             .0
             .into_iter()
             .map(|dep| (dep.dependency_ref, dep.dependencies))
             .collect();
 
-        assert_eq!(reference("nested"), format!("{}:2", reference("direct")));
+        let mut copies = [reference("a"), reference("z")];
+        copies.sort();
+        assert_eq!(copies[1], format!("{}:2", copies[0]));
         assert_eq!(
             edges[reference("root")],
-            [reference("direct"), reference("parent")]
+            [copies[0], copies[1], reference("parent")]
         );
-        assert_eq!(edges[reference("parent")], [reference("nested")]);
+        assert_eq!(edges[reference("parent")], [reference("a")]);
+    }
+
+    #[test]
+    fn colliding_sibling_refs_survive_source_relocation() {
+        let (_, before) = collision_graph("a", "z");
+        let (_, after) = collision_graph("z", "a");
+        assert_eq!(before, after);
     }
 
     #[test]

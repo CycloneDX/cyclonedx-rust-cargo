@@ -86,7 +86,8 @@ fn source_to_vcs_url(source: &cargo_metadata::Source) -> String {
     let url = &source.repr;
     // Find where query parameters start (if any) and where the commit hash fragment starts
     let query_start = url.find('?');
-    let fragment_start = url.find('#');
+    // Cargo can emit an unescaped '#' in a branch or tag name.
+    let fragment_start = url.rfind('#');
     match (query_start, fragment_start) {
         // Has both query params and commit hash: strip query, keep commit as @
         (Some(q), Some(f)) => {
@@ -216,6 +217,17 @@ mod tests {
         assert!(!decoded_value.contains("?branch="));
         assert!(parsed_purl.subpath().is_none());
         assert!(parsed_purl.namespace().is_none());
+    }
+
+    #[test]
+    fn git_branch_with_hash() {
+        let source = cargo_metadata::Source {
+            repr: "git+https://example.org/repo?branch=topic#123#abc123".into(),
+        };
+        assert_eq!(
+            source_to_vcs_url(&source),
+            "git+https://example.org/repo@abc123"
+        );
     }
 
     #[test]
