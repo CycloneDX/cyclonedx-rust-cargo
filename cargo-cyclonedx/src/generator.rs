@@ -23,7 +23,7 @@ use crate::config::PlatformSuffix;
 use crate::config::SbomConfig;
 use crate::config::{IncludedDependencies, ParseMode};
 use crate::format::Format;
-use crate::purl::get_purl;
+use crate::purl::{get_purl, Qualifier};
 
 use cargo_metadata;
 use cargo_metadata::DependencyKind;
@@ -227,12 +227,8 @@ impl SbomGenerator {
         let name = package.name.to_owned().trim().to_string();
         let version = package.version.to_string();
 
-        let mut component = Component::new(
-            Classification::Library,
-            &name,
-            &version,
-            Some(package_ref(package, self.reproducible)),
-        );
+        let (bom_ref, qualifier) = redact_local_source(package, self.reproducible);
+        let mut component = Component::new(Classification::Library, &name, &version, Some(bom_ref));
 
         // For path dependencies outside the workspace, the download URL contains
         // a machine-specific path. Without that URL, the Cargo PURL would identify
@@ -241,13 +237,14 @@ impl SbomGenerator {
             || package.source.is_some()
             || package.manifest_path.starts_with(&self.workspace_root)
         {
-            component.purl = match get_purl(package, root_package, &self.workspace_root, None) {
-                Ok(purl) => Some(purl),
-                Err(e) => {
-                    log::warn!("Package {} has an invalid Purl: {} ", package.name, e);
-                    None
-                }
-            };
+            component.purl =
+                match get_purl(package, root_package, &self.workspace_root, None, qualifier) {
+                    Ok(purl) => Some(purl),
+                    Err(e) => {
+                        log::warn!("Package {} has an invalid Purl: {} ", package.name, e);
+                        None
+                    }
+                };
         }
         component.scope = match dep_kinds
             .get(&package.id)
@@ -333,8 +330,14 @@ impl SbomGenerator {
                 .parent()
                 .expect("manifest_path in `cargo metadata` output is not a file!");
             if let Ok(relative_path) = tgt.src_path.strip_prefix(package_dir) {
-                subcomponent.purl =
-                    get_purl(package, package, &self.workspace_root, Some(relative_path)).ok();
+                subcomponent.purl = get_purl(
+                    package,
+                    package,
+                    &self.workspace_root,
+                    Some(relative_path),
+                    None,
+                )
+                .ok();
             } else {
                 log::warn!(
                     "Source path \"{}\" is not a subpath of workspace root \"{}\"",
@@ -755,14 +758,45 @@ pub enum GeneratorError {
     AuthorParseError(String),
 }
 
-fn package_ref(package: &Package, reproducible: bool) -> String {
-    if reproducible && package.source.is_none() {
-        // We know that value is unique because Cargo requires path dependencies
-        // to have a unique name@version combination.
-        format!("path:{}@{}", package.name, package.version)
-    } else {
-        package.id.to_string()
+/// In reproducible builds, omit local paths from the BOM reference and supply
+/// a redacted PURL qualifier for explicit `file:` sources.
+fn redact_local_source(package: &Package, reproducible: bool) -> (String, Option<Qualifier>) {
+    const LOCAL_SOURCE_URL: &str = "file:///local";
+
+    if !reproducible {
+        return (package.id.to_string(), None);
     }
+    let Some(source) = &package.source else {
+        return (format!("path:{}@{}", package.name, package.version), None);
+    };
+    let Some((kind, url)) = source.repr.split_once('+') else {
+        return (package.id.to_string(), None);
+    };
+    if !url.starts_with("file:") {
+        return (package.id.to_string(), None);
+    }
+
+    let mut reference = format!("{kind}:{}@{}", package.name, package.version);
+    let qualifier = match kind {
+        "git" => {
+            let mut vcs_url = format!("git+{LOCAL_SOURCE_URL}");
+            if let Some((_, commit)) = url.split_once('#') {
+                reference.push('#');
+                reference.push_str(commit);
+                vcs_url.push('@');
+                vcs_url.push_str(commit);
+            }
+            ("vcs_url", vcs_url)
+        }
+        "registry" | "sparse" | "local-registry" => ("repository_url", LOCAL_SOURCE_URL.to_owned()),
+        "directory" => ("download_url", LOCAL_SOURCE_URL.to_owned()),
+        _ => {
+            debug_assert!(false, "unexpected Cargo file source kind: {kind}");
+            log::warn!("Unknown Cargo file source kind {kind:?}, using a redacted download_url");
+            ("download_url", LOCAL_SOURCE_URL.to_owned())
+        }
+    };
+    (reference, Some(qualifier))
 }
 
 /// Generates the `Dependencies` field in the final SBOM
@@ -771,7 +805,7 @@ fn create_dependencies(
     packages: &PackageMap,
     reproducible: bool,
 ) -> Dependencies {
-    let bom_ref = |id| package_ref(&packages[id], reproducible);
+    let bom_ref = |id| redact_local_source(&packages[id], reproducible).0;
     let mut deps: Vec<_> = resolve
         .values()
         .map(|node| Dependency {
@@ -1174,6 +1208,40 @@ impl From<std::io::Error> for SbomWriterError {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn redact_explicit_file_urls_in_reproducible_builds() {
+        let mut package: Package =
+            serde_json::from_str(include_str!("../tests/fixtures/git_package.json")).unwrap();
+        for (source, expected_ref, expected_qualifier) in [
+            (
+                "directory+file:///vendor",
+                "directory:auditable-extract@0.3.2",
+                ("download_url", "file:///local"),
+            ),
+            (
+                "local-registry+file:///index",
+                "local-registry:auditable-extract@0.3.2",
+                ("repository_url", "file:///local"),
+            ),
+            (
+                "registry+file:///index",
+                "registry:auditable-extract@0.3.2",
+                ("repository_url", "file:///local"),
+            ),
+            (
+                "git+file:///repo?branch=main#abc123",
+                "git:auditable-extract@0.3.2#abc123",
+                ("vcs_url", "git+file:///local@abc123"),
+            ),
+        ] {
+            package.source.as_mut().unwrap().repr = source.into();
+            let (reference, qualifier) = redact_local_source(&package, true);
+            let (key, url) = qualifier.unwrap();
+            assert_eq!(reference, expected_ref);
+            assert_eq!((key, url.as_str()), expected_qualifier);
+        }
+    }
 
     #[test]
     fn it_should_parse_authors_without_losing_malformed_entries() {
