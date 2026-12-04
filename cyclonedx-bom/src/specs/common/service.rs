@@ -404,6 +404,7 @@ pub(crate) mod base {
         where
             Self: Sized,
         {
+            let _nesting = crate::xml::NestingGuard::enter(element_name)?;
             let bom_ref = optional_attribute(attributes, BOM_REF_ATTR);
 
             let mut provider: Option<OrganizationalEntity> = None;
