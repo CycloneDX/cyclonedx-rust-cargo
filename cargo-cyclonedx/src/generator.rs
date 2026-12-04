@@ -36,7 +36,7 @@ use cargo_metadata::TargetKind;
 
 use cargo_lock::package::Checksum;
 use cargo_lock::Lockfile;
-use cargo_metadata::camino::Utf8PathBuf;
+use cargo_metadata::camino::{Utf8Path, Utf8PathBuf};
 use cyclonedx_bom::external_models::normalized_string::NormalizedString;
 use cyclonedx_bom::external_models::spdx::SpdxExpression;
 use cyclonedx_bom::external_models::uri::Uri;
@@ -169,6 +169,7 @@ impl SbomGenerator {
                     member,
                     &dependencies,
                     &pruned_resolve,
+                    &meta.workspace_root,
                     reproducible,
                 ),
                 reproducible,
@@ -243,22 +244,14 @@ impl SbomGenerator {
         let (bom_ref, qualifier) = self.package_refs[&package.id].clone();
         let mut component = Component::new(Classification::Library, &name, &version, Some(bom_ref));
 
-        // For path dependencies outside the workspace, the download URL contains
-        // a machine-specific path. Without that URL, the Cargo PURL would identify
-        // a crates.io package, so omit the PURL in reproducible builds.
-        if !self.reproducible
-            || package.source.is_some()
-            || package.manifest_path.starts_with(&self.workspace_root)
-        {
-            component.purl =
-                match get_purl(package, root_package, &self.workspace_root, None, qualifier) {
-                    Ok(purl) => Some(purl),
-                    Err(e) => {
-                        log::warn!("Package {} has an invalid Purl: {} ", package.name, e);
-                        None
-                    }
-                };
-        }
+        component.purl =
+            match get_purl(package, root_package, &self.workspace_root, None, qualifier) {
+                Ok(purl) => Some(purl),
+                Err(e) => {
+                    log::warn!("Package {} has an invalid Purl: {} ", package.name, e);
+                    None
+                }
+            };
         component.scope = match dep_kinds
             .get(&package.id)
             .unwrap_or(&DependencyKind::Normal)
@@ -348,7 +341,7 @@ impl SbomGenerator {
                     package,
                     &self.workspace_root,
                     Some(relative_path),
-                    None,
+                    self.package_refs[&package.id].1.clone(),
                 )
                 .ok();
             } else {
@@ -771,16 +764,27 @@ pub enum GeneratorError {
     AuthorParseError(String),
 }
 
-/// In reproducible builds, omit local paths from the BOM reference and supply
-/// a redacted PURL qualifier for explicit `file:` sources.
-fn redact_local_source(package: &Package, reproducible: bool) -> (String, Option<Qualifier>) {
+/// In reproducible builds, omit local paths from the BOM reference and redact
+/// PURL qualifiers that would contain an absolute path.
+fn redact_local_source(
+    package: &Package,
+    workspace_root: &Utf8Path,
+    reproducible: bool,
+) -> (String, Option<Qualifier>) {
     const LOCAL_SOURCE_URL: &str = "file:///local";
 
     if !reproducible {
         return (package.id.to_string(), None);
     }
     let Some(source) = &package.source else {
-        return (format!("path:{}@{}", package.name, package.version), None);
+        // Inside the workspace, get_purl uses a relative path. Outside it,
+        // keep a download_url so the PURL doesn't imply a crates.io source.
+        let qualifier = (!package.manifest_path.starts_with(workspace_root))
+            .then(|| ("download_url", LOCAL_SOURCE_URL.to_owned()));
+        return (
+            format!("path:{}@{}", package.name, package.version),
+            qualifier,
+        );
     };
     let Some((kind, url)) = source.repr.split_once('+') else {
         return (package.id.to_string(), None);
@@ -822,11 +826,17 @@ fn assign_package_refs(
     root: &PackageId,
     packages: &PackageMap,
     resolve: &ResolveMap,
+    workspace_root: &Utf8Path,
     reproducible: bool,
 ) -> PackageRefs {
     let mut refs: PackageRefs = packages
         .iter()
-        .map(|(id, package)| (id.clone(), redact_local_source(package, reproducible)))
+        .map(|(id, package)| {
+            (
+                id.clone(),
+                redact_local_source(package, workspace_root, reproducible),
+            )
+        })
         .collect();
 
     // HashMap iteration order doesn't matter here. We only check for collisions.
@@ -1301,7 +1311,7 @@ mod test {
             ),
         ] {
             package.source.as_mut().unwrap().repr = source.into();
-            let (reference, qualifier) = redact_local_source(&package, true);
+            let (reference, qualifier) = redact_local_source(&package, "/workspace".as_ref(), true);
             let (key, url) = qualifier.unwrap();
             assert_eq!(reference, expected_ref);
             assert_eq!((key, url.as_str()), expected_qualifier);
@@ -1338,7 +1348,13 @@ mod test {
             resolve.insert(id(key), serde_json::from_value(node).unwrap());
         }
 
-        let refs = assign_package_refs(&id("root"), &packages, &resolve, true);
+        let refs = assign_package_refs(
+            &id("root"),
+            &packages,
+            &resolve,
+            "/workspace".as_ref(),
+            true,
+        );
         let reference = |key: &str| refs[&id(key)].0.as_str();
         let edges: HashMap<_, _> = create_dependencies(&resolve, &refs, true)
             .0
