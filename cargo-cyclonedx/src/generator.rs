@@ -1,6 +1,6 @@
 use crate::config::Describe;
 use std::cmp::min;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 /*
  * This file is part of CycloneDX Rust Cargo.
  *
@@ -72,6 +72,7 @@ use validator::ValidateEmail;
 
 // Maps from PackageId to Package for efficiency - faster lookups than in a Vec
 type PackageMap = BTreeMap<PackageId, Package>;
+type PackageRefs = HashMap<PackageId, (String, Option<Qualifier>)>;
 type ResolveMap = BTreeMap<PackageId, Node>;
 type DependencyKindMap = BTreeMap<PackageId, DependencyKind>;
 
@@ -107,6 +108,7 @@ pub struct SbomGenerator {
     config: SbomConfig,
     workspace_root: Utf8PathBuf,
     crate_hashes: HashMap<cargo_metadata::PackageId, Checksum>,
+    package_refs: PackageRefs,
     reproducible: bool,
 }
 
@@ -156,13 +158,20 @@ impl SbomGenerator {
                 ),
             }
 
+            // TODO: make it part of SBOM config instead in the next semver break
+            // due to https://github.com/PyO3/maturin/issues/3091
+            let reproducible = std::env::var("SOURCE_DATE_EPOCH").is_ok();
             let generator = SbomGenerator {
                 config: config.clone(),
                 workspace_root: meta.workspace_root.to_owned(),
                 crate_hashes,
-                // TODO: make it part of SBOM config instead in the next semver break
-                // due to https://github.com/PyO3/maturin/issues/3091
-                reproducible: std::env::var("SOURCE_DATE_EPOCH").is_ok(),
+                package_refs: assign_package_refs(
+                    member,
+                    &dependencies,
+                    &pruned_resolve,
+                    reproducible,
+                ),
+                reproducible,
             };
             let (bom, target_kinds) =
                 generator.create_bom(member, &dependencies, &pruned_resolve, &dep_kinds)?;
@@ -213,7 +222,11 @@ impl SbomGenerator {
 
         bom.metadata = Some(metadata);
 
-        bom.dependencies = Some(create_dependencies(resolve, packages, self.reproducible));
+        bom.dependencies = Some(create_dependencies(
+            resolve,
+            &self.package_refs,
+            self.reproducible,
+        ));
 
         Ok((bom, target_kinds))
     }
@@ -227,7 +240,7 @@ impl SbomGenerator {
         let name = package.name.to_owned().trim().to_string();
         let version = package.version.to_string();
 
-        let (bom_ref, qualifier) = redact_local_source(package, self.reproducible);
+        let (bom_ref, qualifier) = self.package_refs[&package.id].clone();
         let mut component = Component::new(Classification::Library, &name, &version, Some(bom_ref));
 
         // For path dependencies outside the workspace, the download URL contains
@@ -799,13 +812,65 @@ fn redact_local_source(package: &Package, reproducible: bool) -> (String, Option
     (reference, Some(qualifier))
 }
 
+/// Keep `bom-ref` values unique within an SBOM when redacting local source paths
+/// by appending a unique running number.
+///
+/// Cargo can resolve the same crate at the same commit from two local Git
+/// repositories. Once the paths are gone, each dependency edge still needs
+/// to identify which copy it refers to.
+fn assign_package_refs(
+    root: &PackageId,
+    packages: &PackageMap,
+    resolve: &ResolveMap,
+    reproducible: bool,
+) -> PackageRefs {
+    let mut refs: PackageRefs = packages
+        .iter()
+        .map(|(id, package)| (id.clone(), redact_local_source(package, reproducible)))
+        .collect();
+
+    // HashMap iteration order doesn't matter here. We only check for collisions.
+    let mut unique = HashSet::new();
+    if !reproducible || refs.values().all(|(reference, _)| unique.insert(reference)) {
+        return refs;
+    }
+
+    // Sort each node's dependencies before queuing them so Cargo's input order
+    // can't affect the suffixes. Only the final tie-breaker (the Cargo ID)
+    // can depend on the absolute path of a local source.
+    let mut queue = VecDeque::from([root]);
+    let mut visited = HashSet::new();
+    let mut counts = HashMap::new();
+    while let Some(id) = queue.pop_front() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let reference = &refs[id].0;
+        let count = counts.entry(reference.clone()).or_insert(0);
+        *count += 1;
+        if *count > 1 {
+            refs.get_mut(id).unwrap().0 = format!("{reference}:{count}");
+        }
+
+        let mut deps: Vec<_> = resolve[id].deps.iter().collect();
+        deps.sort_unstable_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then_with(|| refs[&a.pkg].0.cmp(&refs[&b.pkg].0))
+                .then_with(|| a.pkg.cmp(&b.pkg))
+        });
+        queue.extend(deps.into_iter().map(|dep| &dep.pkg));
+    }
+    refs
+}
+
 /// Generates the `Dependencies` field in the final SBOM
 fn create_dependencies(
     resolve: &ResolveMap,
-    packages: &PackageMap,
+    package_refs: &PackageRefs,
     reproducible: bool,
 ) -> Dependencies {
-    let bom_ref = |id| redact_local_source(&packages[id], reproducible).0;
+    let bom_ref = |id: &PackageId| package_refs[id].0.clone();
     let mut deps: Vec<_> = resolve
         .values()
         .map(|node| Dependency {
@@ -1241,6 +1306,52 @@ mod test {
             assert_eq!(reference, expected_ref);
             assert_eq!((key, url.as_str()), expected_qualifier);
         }
+    }
+
+    #[test]
+    fn colliding_refs_preserve_dependency_edges() {
+        use serde_json::json;
+
+        let mut pkg: Package =
+            serde_json::from_str(include_str!("../tests/fixtures/workspace_package.json")).unwrap();
+        let id = |s: &str| PackageId { repr: s.into() };
+        let mut packages = PackageMap::new();
+        let mut resolve = ResolveMap::new();
+        for (key, name, children) in [
+            ("root", "root", &["parent", "direct"][..]),
+            ("parent", "parent", &["nested"]),
+            ("direct", "shared", &[]),
+            ("nested", "shared", &[]),
+        ] {
+            pkg.id = id(key);
+            pkg.name = name.parse().unwrap();
+            pkg.source = (name == "shared").then(|| cargo_metadata::Source {
+                repr: format!("git+file:///{key}#abc123"),
+            });
+            packages.insert(id(key), pkg.clone());
+
+            let deps: Vec<_> = children
+                .iter()
+                .map(|c| json!({"name": c, "pkg": c}))
+                .collect();
+            let node = json!({"id": key, "dependencies": children, "deps": deps});
+            resolve.insert(id(key), serde_json::from_value(node).unwrap());
+        }
+
+        let refs = assign_package_refs(&id("root"), &packages, &resolve, true);
+        let reference = |key: &str| refs[&id(key)].0.as_str();
+        let edges: HashMap<_, _> = create_dependencies(&resolve, &refs, true)
+            .0
+            .into_iter()
+            .map(|dep| (dep.dependency_ref, dep.dependencies))
+            .collect();
+
+        assert_eq!(reference("nested"), format!("{}:2", reference("direct")));
+        assert_eq!(
+            edges[reference("root")],
+            [reference("direct"), reference("parent")]
+        );
+        assert_eq!(edges[reference("parent")], [reference("nested")]);
     }
 
     #[test]
