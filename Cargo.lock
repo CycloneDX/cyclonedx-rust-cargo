@@ -1370,14 +1370,14 @@ dependencies = [
 
 [[package]]
 name = "purl"
-version = "0.1.3"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c14fe28c8495f7eaf77a6e6106966f95211c0a2404b9da50d248fc32af3a3f14"
+checksum = "5086bdf7dcff320dc7f00fa9f299608ea6e1358c93951173dbadb6b919eeb9fa"
 dependencies = [
  "hex",
  "percent-encoding",
  "phf",
- "thiserror 1.0.69",
+ "thiserror 2.0.18",
  "unicase",
 ]
 
