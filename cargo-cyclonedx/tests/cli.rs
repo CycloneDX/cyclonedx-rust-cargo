@@ -78,6 +78,39 @@ fn find_content_in_bom_files() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn reproducible_purl_for_external_path_dependency() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = assert_fs::TempDir::new()?;
+    let app = tmp.child("app");
+    let dep = tmp.child("dep");
+    app.child("src/lib.rs").touch()?;
+    app.child("Cargo.toml").write_str(
+        r#"package = { name = "app", version = "0.1.0" }
+        dependencies.dep = { path = "../dep" }"#,
+    )?;
+    dep.child("src/lib.rs").touch()?;
+    dep.child("Cargo.toml")
+        .write_str(r#"package = { name = "dep", version = "0.1.0" }"#)?;
+
+    Command::new(assert_cmd::cargo_bin!())
+        .current_dir(app.path())
+        .env("SOURCE_DATE_EPOCH", "0")
+        .args(["cyclonedx", "--format", "json", "--override-filename=bom"])
+        .assert()
+        .success();
+
+    let bom: Value = serde_json::from_slice(&std::fs::read(app.child("bom.json").path())?)?;
+    assert_eq!(
+        bom["components"][0]["purl"],
+        "pkg:cargo/dep@0.1.0?download_url=file:///local"
+    );
+    assert_eq!(
+        bom["metadata"]["component"]["purl"],
+        "pkg:cargo/app@0.1.0?download_url=file://."
+    );
+    Ok(())
+}
+
+#[test]
 fn find_content_in_stderr() -> Result<(), Box<dyn std::error::Error>> {
     let tmp_dir = make_temp_rust_project()?;
 
