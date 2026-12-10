@@ -95,13 +95,14 @@ impl FromXml for Signer {
 
 /// Enveloped signature in [JSON Signature Format (JSF)](https://cyberphone.github.io/doc/security/jsf.html)
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase", untagged)]
+#[serde(rename_all = "camelCase")]
 pub enum Signature {
-    /// Multiple signatures
+    /// Multiple signatures, written as `{"signers": [...]}`
     Signers(Vec<Signer>),
-    /// A single signature chain
+    /// A single signature chain, written as `{"chain": [...]}`
     Chain(Vec<Signer>),
-    /// A single signature
+    /// A single signature, written as the signer object itself
+    #[serde(untagged)]
     Single(Signer),
 }
 
@@ -339,6 +340,55 @@ pub(crate) mod test {
         let element_name = OwnedName::local("signature");
         let actual = Signature::read_xml_element(&mut event_reader, &element_name, &[]);
         assert!(actual.is_err());
+    }
+
+    #[track_caller]
+    fn assert_json_round_trip(signature: Signature, expected: serde_json::Value) {
+        let actual = serde_json::to_value(&signature).expect("Failed to write signature");
+        assert_eq!(actual, expected);
+
+        let parsed: Signature = serde_json::from_value(expected).expect("Failed to read signature");
+        assert_eq!(parsed, signature);
+    }
+
+    #[test]
+    fn it_should_round_trip_single_signature_as_json() {
+        assert_json_round_trip(
+            Signature::single("ES256", "abcdefgh"),
+            serde_json::json!({ "algorithm": "ES256", "value": "abcdefgh" }),
+        );
+    }
+
+    #[test]
+    fn it_should_round_trip_signers_signature_as_json() {
+        assert_json_round_trip(
+            Signature::signers(&[("ES256", "abcdefgh"), ("HS512", "1234567890")]),
+            serde_json::json!({
+                "signers": [
+                    { "algorithm": "ES256", "value": "abcdefgh" },
+                    { "algorithm": "HS512", "value": "1234567890" },
+                ]
+            }),
+        );
+    }
+
+    #[test]
+    fn it_should_round_trip_chain_signature_as_json() {
+        assert_json_round_trip(
+            Signature::chain(&[("ES256", "abcdefgh"), ("HS512", "1234567890")]),
+            serde_json::json!({
+                "chain": [
+                    { "algorithm": "ES256", "value": "abcdefgh" },
+                    { "algorithm": "HS512", "value": "1234567890" },
+                ]
+            }),
+        );
+    }
+
+    #[test]
+    fn it_should_fail_to_read_a_bare_array_as_json() {
+        let input = serde_json::json!([{ "algorithm": "ES256", "value": "abcdefgh" }]);
+        assert!(serde_json::from_value::<Signature>(input).is_err());
     }
 
     #[test]
