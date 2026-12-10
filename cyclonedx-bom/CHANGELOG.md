@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- JSON signatures with multiple signers or a signature chain are now written
+  and read as `{"signers": [...]}` and `{"chain": [...]}`, the form in the
+  schema. They were previously written as a bare array, which made the two
+  variants identical and failed to parse schema-conformant documents. ([#908])
+
 ## 0.9.0 - 2026-11-06
 
 ### Added
@@ -197,3 +206,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#887]: https://github.com/CycloneDX/cyclonedx-rust-cargo/pull/887
 [#889]: https://github.com/CycloneDX/cyclonedx-rust-cargo/pull/889
 [#890]: https://github.com/CycloneDX/cyclonedx-rust-cargo/pull/890
+[#908]: https://github.com/CycloneDX/cyclonedx-rust-cargo/pull/908
