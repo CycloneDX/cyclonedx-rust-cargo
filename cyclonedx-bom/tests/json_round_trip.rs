@@ -289,3 +289,26 @@ fn bom_without_a_version_is_rejected_before_1_5() {
         assert!(Bom::parse_json_value_with_version(input, version).is_err());
     }
 }
+
+#[test]
+fn environment_variable_property_without_a_value() {
+    let formulation = |value: Option<&str>| {
+        let mut property = json!({ "name": "ONLY_NAME" });
+        if let Some(value) = value {
+            property["value"] = json!(value);
+        }
+        json!({
+            "formulation": [{
+                "workflows": [{
+                    "bom-ref": "workflow-1",
+                    "uid": "workflow-1",
+                    "taskTypes": ["build"],
+                    "inputs": [{ "environmentVars": [property, "RAW"] }]
+                }]
+            }]
+        })
+    };
+    for version in [SpecVersion::V1_6, SpecVersion::V1_7] {
+        assert_rewrite(version, formulation(None), formulation(Some("")));
+    }
+}

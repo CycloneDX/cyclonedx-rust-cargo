@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BOMs for 1.5 and later without a `version` now parse, using the schema
   default of 1. The field was required for every spec version, but the schema
   made it optional in 1.5.
+- Formulation environment variables given as a property without a `value` now
+  parse. The schema does not require the value, but the crate did, so schema-
+  conformant documents failed to parse.
 
 ## 0.9.0 - 2026-11-06
 
