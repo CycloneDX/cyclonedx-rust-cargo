@@ -320,6 +320,12 @@ impl Default for Bom {
 impl Validate for Bom {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
         let mut context = ValidationContext::new();
+        if self.version == 0 && version >= SpecVersion::V1_5 {
+            context.add_custom(
+                "version",
+                "BOM version must be at least 1 from spec version 1.5",
+            );
+        }
         context.add_field_option(
             "serial_number",
             self.serial_number.as_ref(),
