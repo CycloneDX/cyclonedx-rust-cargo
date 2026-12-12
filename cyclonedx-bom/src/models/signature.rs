@@ -122,6 +122,7 @@ pub enum Algorithm {
     HS256,
     HS384,
     HS512,
+    #[strum(default)]
     Unknown(String),
 }
 

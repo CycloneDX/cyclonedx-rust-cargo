@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conformant documents failed to parse.
 - Component evidence call stacks without `frames` now parse. The schema does
   not require the field, but the crate did.
+- Signature algorithms given as a URI, which JSF allows, now parse and are
+  written back unchanged. They failed to parse, and an unrecognized algorithm
+  was written as `{"Unknown": "Unknown"}`.
 
 ## 0.9.0 - 2026-11-06
 

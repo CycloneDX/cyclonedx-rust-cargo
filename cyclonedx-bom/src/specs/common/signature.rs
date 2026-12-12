@@ -180,7 +180,11 @@ impl From<Signature> for models::signature::Signature {
 }
 
 /// Supported signature algorithms.
+///
+/// JSF allows either one of the named algorithms or a URI, so this is read and
+/// written as a plain string.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, strum::Display)]
+#[serde(from = "String", into = "String")]
 pub enum Algorithm {
     RS256,
     RS384,
@@ -196,7 +200,20 @@ pub enum Algorithm {
     HS256,
     HS384,
     HS512,
+    #[strum(default)]
     Unknown(String),
+}
+
+impl From<String> for Algorithm {
+    fn from(algorithm: String) -> Self {
+        Self::new_unchecked(&algorithm)
+    }
+}
+
+impl From<Algorithm> for String {
+    fn from(algorithm: Algorithm) -> Self {
+        algorithm.to_string()
+    }
 }
 
 impl Algorithm {
@@ -382,6 +399,27 @@ pub(crate) mod test {
                     { "algorithm": "HS512", "value": "1234567890" },
                 ]
             }),
+        );
+    }
+
+    #[test]
+    fn it_should_round_trip_a_uri_algorithm_as_json() {
+        assert_json_round_trip(
+            Signature::single("https://example.com/algorithms#custom", "abcdefgh"),
+            serde_json::json!({
+                "algorithm": "https://example.com/algorithms#custom",
+                "value": "abcdefgh",
+            }),
+        );
+    }
+
+    #[test]
+    fn it_should_display_an_unknown_algorithm_as_its_name() {
+        let algorithm = models::signature::Algorithm::new_unchecked("https://example.com/alg");
+        assert_eq!(algorithm.to_string(), "https://example.com/alg");
+        assert_eq!(
+            super::Algorithm::from(algorithm).to_string(),
+            "https://example.com/alg"
         );
     }
 
