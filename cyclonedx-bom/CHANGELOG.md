@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validation, and schema-conformant references failed to parse.
 - License `licensing` no longer writes `null` for unset fields, which made the
   output fail schema validation whenever only some licensing fields were set.
+- Vulnerability affected versions without a `status` now parse, using the
+  schema default `affected`. The field was required, so schema-conformant
+  documents failed to parse.
 
 ## 0.9.0 - 2026-11-06
 
