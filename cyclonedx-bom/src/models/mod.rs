@@ -27,6 +27,7 @@ pub mod component;
 pub mod component_data;
 pub mod composition;
 pub mod crypto_properties;
+pub(crate) mod cryptography_defs;
 pub mod data_governance;
 pub mod declarations;
 pub mod definitions;
