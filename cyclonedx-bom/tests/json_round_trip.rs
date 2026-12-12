@@ -278,6 +278,35 @@ fn bom_validation_visits_every_top_level_section() {
     }
 }
 
+#[test]
+fn multi_line_free_text_passes_validation() {
+    use cyclonedx_bom::validation::Validate;
+
+    let text = "First line\nSecond line\twith a tab";
+    for version in V1_4_AND_LATER {
+        let input = wrap(
+            version,
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "library",
+                    "description": text,
+                    "copyright": text,
+                    "pedigree": {
+                        "commits": [{ "message": text }],
+                        "patches": [{ "type": "backport", "resolves": [{ "type": "defect", "description": text }] }]
+                    }
+                }],
+                "services": [{ "name": "service", "description": text }]
+            }),
+        );
+        validate_json_with_schema(&input, version).expect("input should be schema-valid");
+        let bom = Bom::parse_json_value_with_version(input, version).unwrap();
+        let result = bom.validate_version(version);
+        assert!(result.passed(), "{version}: {result:?}");
+    }
+}
+
 const V1_4_AND_LATER: [SpecVersion; 4] = [
     SpecVersion::V1_4,
     SpecVersion::V1_5,
