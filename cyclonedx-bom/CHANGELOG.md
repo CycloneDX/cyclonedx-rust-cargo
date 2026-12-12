@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Signature algorithms given as a URI, which JSF allows, now parse and are
   written back unchanged. They failed to parse, and an unrecognized algorithm
   was written as `{"Unknown": "Unknown"}`.
+- Validation now accepts signature algorithms given as an absolute URI, which
+  JSF allows.
 
 ## 0.9.0 - 2026-11-06
 
