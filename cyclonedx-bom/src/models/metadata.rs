@@ -132,6 +132,24 @@ impl Metadata {
 impl Validate for Metadata {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
         ValidationContext::new()
+            .add_since(
+                "lifecycles",
+                self.lifecycles.is_some(),
+                SpecVersion::V1_5,
+                version,
+            )
+            .add_since(
+                "manufacturer",
+                self.manufacturer.is_some(),
+                SpecVersion::V1_6,
+                version,
+            )
+            .add_since(
+                "distribution_constraints",
+                self.distribution_constraints.is_some(),
+                SpecVersion::V1_7,
+                version,
+            )
             .add_field_option("timestamp", self.timestamp.as_ref(), validate_date_time)
             .add_list("tools", self.tools.as_ref(), |tools| {
                 tools.validate_version(version)
@@ -257,7 +275,7 @@ mod test {
             manufacturer: None,
             distribution_constraints: None,
         }
-        .validate();
+        .validate_version(SpecVersion::V1_7);
 
         assert!(validation_result.passed());
     }
@@ -349,6 +367,13 @@ mod test {
         assert_eq!(
             validation_result,
             vec![
+                validation::custom(
+                    "spec_version",
+                    [
+                        "'lifecycles' requires spec version 1.5 or later",
+                        "'distribution_constraints' requires spec version 1.7 or later",
+                    ]
+                ),
                 validation::field("timestamp", "DateTime does not conform to ISO 8601"),
                 validation::list(
                     "tools",

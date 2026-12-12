@@ -158,6 +158,63 @@ impl Component {
 impl Validate for Component {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
         let mut ctx = ValidationContext::new();
+        ctx.add_since(
+            "signature",
+            self.signature.is_some(),
+            SpecVersion::V1_4,
+            version,
+        )
+        .add_since("data", self.data.is_some(), SpecVersion::V1_5, version)
+        .add_since(
+            "model_card",
+            self.model_card.is_some(),
+            SpecVersion::V1_5,
+            version,
+        )
+        .add_since(
+            "authors",
+            self.authors.is_some(),
+            SpecVersion::V1_6,
+            version,
+        )
+        .add_since(
+            "manufacturer",
+            self.manufacturer.is_some(),
+            SpecVersion::V1_6,
+            version,
+        )
+        .add_since(
+            "omnibor_id",
+            self.omnibor_id.is_some(),
+            SpecVersion::V1_6,
+            version,
+        )
+        .add_since("swhid", self.swhid.is_some(), SpecVersion::V1_6, version)
+        .add_since(
+            "crypto_properties",
+            self.crypto_properties.is_some(),
+            SpecVersion::V1_6,
+            version,
+        )
+        .add_since("tags", self.tags.is_some(), SpecVersion::V1_6, version)
+        .add_since(
+            "is_external",
+            self.is_external.is_some(),
+            SpecVersion::V1_7,
+            version,
+        )
+        .add_since(
+            "version_range",
+            self.version_range.is_some(),
+            SpecVersion::V1_7,
+            version,
+        )
+        .add_since(
+            "patent_assertions",
+            self.patent_assertions.is_some(),
+            SpecVersion::V1_7,
+            version,
+        );
         ctx.add_field("component_type", &self.component_type, |ct| {
             validate_classification(ct, version)
         });
@@ -961,7 +1018,7 @@ mod test {
             version_range: None,
             patent_assertions: None,
         }];
-        let validation_result = Components(vec).validate();
+        let validation_result = Components(vec).validate_version(SpecVersion::V1_5);
 
         assert!(validation_result.passed());
     }
@@ -1074,6 +1131,12 @@ mod test {
                 [(
                     0,
                     vec![
+                        validation::custom(
+                            "spec_version",
+                            [
+                                "'signature' requires spec version 1.4 or later",
+                            ]
+                        ),
                         validation::field("component_type", "Unknown classification"),
                         validation::field(
                             "mime_type",
