@@ -261,7 +261,7 @@ expression: actual
             {
               "type": "metric-1",
               "value": "metric value",
-              "confidence_interval": {
+              "confidenceInterval": {
                 "lowerBound": "low",
                 "upperBound": "high"
               }
@@ -552,7 +552,7 @@ expression: actual
             {
               "type": "metric-1",
               "value": "metric value",
-              "confidence_interval": {
+              "confidenceInterval": {
                 "lowerBound": "low",
                 "upperBound": "high"
               }

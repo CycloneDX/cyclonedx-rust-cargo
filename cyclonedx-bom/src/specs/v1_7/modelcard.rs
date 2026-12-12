@@ -761,6 +761,7 @@ impl FromXml for PerformanceMetrics {
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct PerformanceMetric {
     #[serde(skip_serializing_if = "Option::is_none", rename = "type")]
     pub(crate) metric_type: Option<String>,

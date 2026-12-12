@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulation workspace volumes now read and write `sizeAllocated`. It was
   written as `size_allocated`, which failed schema validation, and a schema-
   conformant `sizeAllocated` was silently dropped.
+- Model card performance metrics now read and write `confidenceInterval`. It
+  was written as `confidence_interval`, which failed schema validation, and a
+  schema-conformant `confidenceInterval` was silently dropped.
 
 ## 0.9.0 - 2026-11-06
 

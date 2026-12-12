@@ -140,3 +140,27 @@ fn workspace_volume_size_allocated() {
         );
     }
 }
+
+#[test]
+fn performance_metric_confidence_interval() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "quantitativeAnalysis": {
+                            "performanceMetrics": [{
+                                "type": "accuracy",
+                                "value": "0.9",
+                                "confidenceInterval": { "lowerBound": "0.8", "upperBound": "0.95" }
+                            }]
+                        }
+                    }
+                }]
+            }),
+        );
+    }
+}
