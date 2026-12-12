@@ -207,8 +207,29 @@ impl Validate for Component {
             self.crypto_properties.as_ref(),
             version,
         );
+        ctx.add_field_option("version_range", self.version_range.as_ref(), |range| {
+            validate_component_version_range(range, self)
+        });
         ctx.into()
     }
+}
+
+/// The 1.7 rules for `versionRange`: it excludes `version`, needs `isExternal: true`, and must
+/// be 1 to 4096 characters long.
+fn validate_component_version_range(
+    range: &str,
+    component: &Component,
+) -> Result<(), ValidationError> {
+    if component.version.is_some() {
+        return Err("A component cannot have both `version` and `versionRange`".into());
+    }
+    if component.is_external != Some(true) {
+        return Err("`versionRange` is only allowed on components with `isExternal: true`".into());
+    }
+    if range.is_empty() || range.chars().count() > 4096 {
+        return Err("`versionRange` must be between 1 and 4096 characters long".into());
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -1328,5 +1349,21 @@ mod test {
             SpecVersion::V1_5
         )
         .is_err());
+    }
+
+    #[test]
+    fn it_should_validate_version_range_rules() {
+        let component = |version: Option<&str>, is_external: Option<bool>, range: &str| {
+            let mut component = Component::new(Classification::Library, "library", "1.0.0", None);
+            component.version = version.map(NormalizedString::new);
+            component.is_external = is_external;
+            component.version_range = Some(range.to_string());
+            component.validate_version(SpecVersion::V1_7).passed()
+        };
+        assert!(component(None, Some(true), "vers:cargo/>=1.0.0"));
+        assert!(!component(Some("1.0.0"), Some(true), "vers:cargo/>=1.0.0"));
+        assert!(!component(None, Some(false), "vers:cargo/>=1.0.0"));
+        assert!(!component(None, None, "vers:cargo/>=1.0.0"));
+        assert!(!component(None, Some(true), ""));
     }
 }
