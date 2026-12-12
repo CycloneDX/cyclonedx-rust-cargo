@@ -92,6 +92,9 @@ impl OrganizationalEntity {
 impl Validate for OrganizationalEntity {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
         ValidationContext::new()
+            .add_field_option("bom-ref", self.bom_ref.as_ref(), |bom_ref| {
+                validate_bom_ref(bom_ref, version)
+            })
             .add_field_option("name", self.name.as_ref(), validate_normalized_string)
             .add_list_option("url", self.url.as_ref(), validate_uri)
             .add_list_option("contact", self.contact.as_ref(), |contact| {
@@ -255,5 +258,18 @@ mod test {
             ]
             .into()
         );
+    }
+
+    #[test]
+    fn it_should_require_1_5_for_an_entity_bom_ref() {
+        let mut entity = OrganizationalEntity::new("Acme Inc");
+        entity.bom_ref = Some(BomReference::new("acme"));
+
+        assert!(entity
+            .validate_version(crate::models::bom::SpecVersion::V1_5)
+            .passed());
+        assert!(!entity
+            .validate_version(crate::models::bom::SpecVersion::V1_4)
+            .passed());
     }
 }
