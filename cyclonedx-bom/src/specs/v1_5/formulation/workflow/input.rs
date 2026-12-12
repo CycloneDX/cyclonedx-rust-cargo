@@ -226,12 +226,49 @@ impl FromXml for Input {
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged, rename_all_fields = "camelCase")]
+#[serde(
+    untagged,
+    rename_all_fields = "camelCase",
+    try_from = "RequiredInputFieldJson"
+)]
 pub(crate) enum RequiredInputField {
     Resource { resource: ResourceReference },
     Parameters { parameters: Vec<Parameter> },
     EnvironmentVars { environment_vars: EnvironmentVars },
     Data { data: Attachment },
+}
+
+/// Every arm of the input `oneOf`, so that exactly one can be required
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RequiredInputFieldJson {
+    resource: Option<ResourceReference>,
+    parameters: Option<Vec<Parameter>>,
+    environment_vars: Option<EnvironmentVars>,
+    data: Option<Attachment>,
+}
+
+impl TryFrom<RequiredInputFieldJson> for RequiredInputField {
+    type Error = &'static str;
+
+    fn try_from(other: RequiredInputFieldJson) -> Result<Self, Self::Error> {
+        match (
+            other.resource,
+            other.parameters,
+            other.environment_vars,
+            other.data,
+        ) {
+            (Some(resource), None, None, None) => Ok(Self::Resource { resource }),
+            (None, Some(parameters), None, None) => Ok(Self::Parameters { parameters }),
+            (None, None, Some(environment_vars), None) => {
+                Ok(Self::EnvironmentVars { environment_vars })
+            }
+            (None, None, None, Some(data)) => Ok(Self::Data { data }),
+            _ => Err(
+                "an input needs exactly one of `resource`, `parameters`, `environmentVars`, `data`",
+            ),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
