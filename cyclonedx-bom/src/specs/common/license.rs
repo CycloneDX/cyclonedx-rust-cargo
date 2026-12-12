@@ -557,6 +557,14 @@ pub(crate) mod base {
         #[serde(rename = "bom-ref", skip_serializing_if = "Option::is_none")]
         bom_ref: Option<String>,
         expression: String,
+        /// Never set: the schema allows `license` or `expression` but not both, so finding a
+        /// `license` here is an error rather than something to drop silently.
+        #[serde(
+            default,
+            skip_serializing,
+            deserialize_with = "reject_license_alongside_expression"
+        )]
+        license: Option<()>,
         #[versioned("1.6", "1.7")]
         #[serde(skip_serializing_if = "Option::is_none")]
         acknowledgement: Option<String>,
@@ -571,12 +579,21 @@ pub(crate) mod base {
         properties: Option<Properties>,
     }
 
+    fn reject_license_alongside_expression<'de, D: serde::Deserializer<'de>>(
+        _deserializer: D,
+    ) -> Result<Option<()>, D::Error> {
+        Err(serde::de::Error::custom(
+            "a license choice has either `license` or `expression`, not both",
+        ))
+    }
+
     impl Expression {
         #[allow(unused)]
         pub fn new(expression: &str) -> Self {
             Self {
                 bom_ref: None,
                 expression: expression.to_string(),
+                license: None,
                 #[versioned("1.6", "1.7")]
                 acknowledgement: None,
                 #[versioned("1.7")]
@@ -622,6 +639,7 @@ pub(crate) mod base {
             Self {
                 bom_ref: other.bom_ref.map(|b| b.0),
                 expression: other.expression,
+                license: None,
                 #[versioned("1.6", "1.7")]
                 acknowledgement: other.acknowledgement.map(|a| a.to_string()),
                 #[versioned("1.7")]
@@ -761,6 +779,7 @@ pub(crate) mod base {
                 return Ok(Expression {
                     bom_ref,
                     expression,
+                    license: None,
                     acknowledgement,
                     expression_details,
                     licensing,
@@ -773,6 +792,7 @@ pub(crate) mod base {
             Ok(Expression {
                 bom_ref,
                 expression,
+                license: None,
                 #[versioned("1.6", "1.7")]
                 acknowledgement,
                 #[versioned("1.7")]

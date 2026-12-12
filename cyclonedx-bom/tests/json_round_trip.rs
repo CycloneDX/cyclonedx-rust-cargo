@@ -355,3 +355,33 @@ fn service_data_flows() {
         );
     }
 }
+
+#[test]
+fn license_choice_with_both_license_and_expression_is_rejected() {
+    for version in [
+        SpecVersion::V1_3,
+        SpecVersion::V1_4,
+        SpecVersion::V1_5,
+        SpecVersion::V1_6,
+        SpecVersion::V1_7,
+    ] {
+        let input = wrap(
+            version,
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "library",
+                    "licenses": [{ "license": { "id": "MIT" }, "expression": "Apache-2.0" }]
+                }]
+            }),
+        );
+        assert!(
+            validate_json_with_schema(&input, version).is_err(),
+            "the schema should reject this for {version}"
+        );
+        assert!(
+            Bom::parse_json_value_with_version(input, version).is_err(),
+            "the license would be silently dropped for {version}"
+        );
+    }
+}
