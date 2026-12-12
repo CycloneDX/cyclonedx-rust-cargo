@@ -372,6 +372,52 @@ fn formulation_input_or_output_with_several_one_of_arms_is_rejected() {
     }
 }
 
+fn certificate_with(properties: Value) -> Value {
+    json!({
+        "components": [{
+            "type": "cryptographic-asset",
+            "name": "certificate",
+            "cryptoProperties": { "assetType": "certificate", "certificateProperties": properties }
+        }]
+    })
+}
+
+#[test]
+fn certificate_states_and_extensions() {
+    assert_round_trip(
+        SpecVersion::V1_7,
+        certificate_with(json!({
+            "certificateState": [{ "state": "active" }, { "name": "parked", "description": "kept aside" }],
+            "certificateExtensions": [
+                { "commonExtensionName": "keyUsage", "commonExtensionValue": "digitalSignature" },
+                { "customExtensionName": "1.2.3.4", "customExtensionValue": "x" }
+            ]
+        })),
+    );
+}
+
+#[test]
+fn certificate_state_or_extension_mixing_one_of_arms_is_rejected() {
+    for properties in [
+        json!({ "certificateState": [{ "state": "active", "name": "parked" }] }),
+        json!({ "certificateExtensions": [{
+            "commonExtensionName": "keyUsage",
+            "commonExtensionValue": "digitalSignature",
+            "customExtensionName": "1.2.3.4"
+        }] }),
+    ] {
+        let input = wrap(SpecVersion::V1_7, certificate_with(properties.clone()));
+        assert!(
+            validate_json_with_schema(&input, SpecVersion::V1_7).is_err(),
+            "the schema should reject {properties}"
+        );
+        assert!(
+            Bom::parse_json_value_with_version(input, SpecVersion::V1_7).is_err(),
+            "{properties} should be rejected"
+        );
+    }
+}
+
 #[test]
 fn evidence_callstack_without_frames() {
     let component = |callstack: Value| {

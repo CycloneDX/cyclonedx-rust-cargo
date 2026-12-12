@@ -806,9 +806,11 @@ pub(crate) mod base {
     }
 
     /// The JSON schema `oneOf` distinguishes the variants by their required property.
+    /// Each arm forbids additional properties, so a mix of both arms is rejected rather than
+    /// read as the first arm with the rest dropped.
     #[versioned("1.7")]
     #[derive(Debug, Deserialize, Serialize, PartialEq)]
-    #[serde(untagged)]
+    #[serde(untagged, deny_unknown_fields)]
     pub(crate) enum CertificateState {
         Predefined {
             state: String,
@@ -939,9 +941,11 @@ pub(crate) mod base {
     }
 
     /// The JSON schema `oneOf` distinguishes the variants by their property names.
+    /// Each arm forbids additional properties, so a mix of both arms is rejected rather than
+    /// read as the first arm with the rest dropped.
     #[versioned("1.7")]
     #[derive(Debug, Deserialize, Serialize, PartialEq)]
-    #[serde(untagged)]
+    #[serde(untagged, deny_unknown_fields)]
     pub(crate) enum CertificateExtension {
         #[serde(rename_all = "camelCase")]
         Common {
