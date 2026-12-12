@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"organization": ...}` or `{"contact": ...}`, as in the schema. They were
   written with capitalized keys, which failed schema validation, and schema-
   conformant documents failed to parse.
+- Model card dataset references are now written and read as `{"ref": "..."}`,
+  as in the schema. They were written as a bare string, which failed schema
+  validation, and schema-conformant references failed to parse.
 
 ## 0.9.0 - 2026-11-06
 

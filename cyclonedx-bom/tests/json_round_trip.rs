@@ -190,3 +190,20 @@ fn data_governance_responsible_parties() {
         );
     }
 }
+#[test]
+fn model_card_dataset_reference() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "modelParameters": { "datasets": [{ "ref": "training-data" }] }
+                    }
+                }]
+            }),
+        );
+    }
+}
