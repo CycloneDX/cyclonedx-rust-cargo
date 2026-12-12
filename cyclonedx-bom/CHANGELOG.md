@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compositions now read and write their reference as `bom-ref`, as in the
   schema. It was written as `bomRef`, which failed schema validation, and a
   schema-conformant `bom-ref` was silently dropped.
+- Model cards and component data (datasets) now read and write their reference
+  as `bom-ref`. It was written as `bomRef`, which failed schema validation,
+  and a schema-conformant `bom-ref` was silently dropped.
 
 ## 0.9.0 - 2026-11-06
 

@@ -217,7 +217,7 @@ expression: actual
         "value": "1234567890"
       },
       "modelCard": {
-        "bomRef": "modelcard-1",
+        "bom-ref": "modelcard-1",
         "modelParameters": {
           "approach": {
             "type": "supervised"
@@ -227,7 +227,7 @@ expression: actual
           "modelArchitecture": "Model",
           "datasets": [
             {
-              "bomRef": "dataset-1",
+              "bom-ref": "dataset-1",
               "type": "dataset",
               "name": "Training Data",
               "contents": {
@@ -510,7 +510,7 @@ expression: actual
         "value": "1234567890"
       },
       "modelCard": {
-        "bomRef": "modelcard-1",
+        "bom-ref": "modelcard-1",
         "modelParameters": {
           "approach": {
             "type": "supervised"
@@ -520,7 +520,7 @@ expression: actual
           "modelArchitecture": "Model",
           "datasets": [
             {
-              "bomRef": "dataset-1",
+              "bom-ref": "dataset-1",
               "type": "dataset",
               "name": "Training Data",
               "contents": {
