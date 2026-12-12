@@ -89,7 +89,7 @@ pub(crate) mod base {
     #[serde(rename_all = "camelCase")]
     pub(crate) struct Composition {
         #[versioned("1.5", "1.6", "1.7")]
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(rename = "bom-ref", skip_serializing_if = "Option::is_none")]
         bom_ref: Option<String>,
         aggregate: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -425,6 +425,21 @@ pub(crate) mod base {
             let actual: Compositions = read_element_from_string(input);
             let expected = example_compositions();
             assert_eq!(actual, expected);
+        }
+
+        #[versioned("1.5", "1.6", "1.7")]
+        #[test]
+        fn it_should_use_the_bom_ref_key_in_json() {
+            let actual = serde_json::to_value(example_composition()).unwrap();
+            assert_eq!(actual["bom-ref"], "composition-ref");
+            assert!(actual.get("bomRef").is_none());
+
+            let parsed: Composition = serde_json::from_value(serde_json::json!({
+                "bom-ref": "composition-1",
+                "aggregate": "complete",
+            }))
+            .unwrap();
+            assert_eq!(parsed.bom_ref.as_deref(), Some("composition-1"));
         }
     }
 }

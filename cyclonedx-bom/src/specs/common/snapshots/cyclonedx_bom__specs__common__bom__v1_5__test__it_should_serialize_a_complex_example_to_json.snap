@@ -1,5 +1,6 @@
 ---
 source: cyclonedx-bom/src/specs/common/bom.rs
+assertion_line: 884
 expression: actual
 ---
 {
@@ -684,7 +685,7 @@ expression: actual
   ],
   "compositions": [
     {
-      "bomRef": "composition-ref",
+      "bom-ref": "composition-ref",
       "aggregate": "aggregate",
       "assemblies": [
         "assembly-ref"

@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and read as `{"signers": [...]}` and `{"chain": [...]}`, the form in the
   schema. They were previously written as a bare array, which made the two
   variants identical and failed to parse schema-conformant documents. ([#908])
+- Compositions now read and write their reference as `bom-ref`, as in the
+  schema. It was written as `bomRef`, which failed schema validation, and a
+  schema-conformant `bom-ref` was silently dropped.
 
 ## 0.9.0 - 2026-11-06
 
