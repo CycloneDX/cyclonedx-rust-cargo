@@ -303,10 +303,20 @@ pub struct Signatory {
 
 impl Validate for Signatory {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
-        // The JSON schema's oneOf (signature, or organization plus external reference) is not
-        // enforced: XML carries the signature as XML-DSig, which this crate skips when reading,
-        // so a valid XML signatory would always fail.
-        ValidationContext::new()
+        // The JSON schema's oneOf is either a signature, or an organization plus an external
+        // reference. XML carries the signature as XML-DSig, which this crate skips when reading,
+        // so a missing signature cannot be reported. Matching both branches can.
+        let mut context = ValidationContext::new();
+        if self.signature.is_some()
+            && self.organization.is_some()
+            && self.external_reference.is_some()
+        {
+            context.add_custom(
+                "signatory",
+                "A signatory has either a signature, or an organization and an external reference, not both",
+            );
+        }
+        context
             .add_struct_option("organization", self.organization.as_ref(), version)
             .add_struct_option(
                 "external_reference",
@@ -452,5 +462,24 @@ mod test {
             ]
             .into()
         );
+    }
+
+    #[test]
+    fn it_should_reject_a_signatory_matching_both_one_of_branches() {
+        let signatory = |signature: bool| Signatory {
+            name: None,
+            role: None,
+            signature: signature
+                .then(|| Signature::single(crate::models::signature::Algorithm::ES256, "abc")),
+            organization: Some(OrganizationalEntity::new("Acme")),
+            external_reference: Some(ExternalReference::new(
+                crate::models::external_reference::ExternalReferenceType::Website,
+                crate::prelude::Uri::new("https://example.com"),
+            )),
+        };
+        assert!(signatory(false)
+            .validate_version(SpecVersion::V1_6)
+            .passed());
+        assert!(!signatory(true).validate_version(SpecVersion::V1_6).passed());
     }
 }
