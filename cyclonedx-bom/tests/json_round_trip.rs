@@ -117,3 +117,26 @@ fn model_card_dataset_bom_ref() {
         );
     }
 }
+
+#[test]
+fn workspace_volume_size_allocated() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "formulation": [{
+                    "workflows": [{
+                        "bom-ref": "workflow-1",
+                        "uid": "workflow-1",
+                        "taskTypes": ["build"],
+                        "workspaces": [{
+                            "bom-ref": "workspace-1",
+                            "uid": "workspace-1",
+                            "volume": { "mode": "filesystem", "sizeAllocated": "10GB" }
+                        }]
+                    }]
+                }]
+            }),
+        );
+    }
+}

@@ -8,6 +8,7 @@ use crate::{
 };
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Volume {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) uid: Option<String>,
