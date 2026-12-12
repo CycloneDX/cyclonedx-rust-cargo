@@ -267,3 +267,25 @@ fn affected_version_without_status_defaults_to_affected() {
         );
     }
 }
+
+#[test]
+fn bom_without_a_version_defaults_to_one() {
+    for version in V1_5_AND_LATER {
+        let input =
+            json!({ "bomFormat": "CycloneDX", "specVersion": spec_version_string(version) });
+        validate_json_with_schema(&input, version).expect("input should be schema-valid");
+
+        let bom = Bom::parse_json_value_with_version(input, version)
+            .unwrap_or_else(|e| panic!("failed to parse for {version}: {e:?}"));
+        assert_eq!(bom.version, 1);
+    }
+}
+
+#[test]
+fn bom_without_a_version_is_rejected_before_1_5() {
+    for version in [SpecVersion::V1_3, SpecVersion::V1_4] {
+        let input =
+            json!({ "bomFormat": "CycloneDX", "specVersion": spec_version_string(version) });
+        assert!(Bom::parse_json_value_with_version(input, version).is_err());
+    }
+}
