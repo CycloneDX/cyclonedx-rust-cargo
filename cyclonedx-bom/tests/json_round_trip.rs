@@ -164,3 +164,29 @@ fn performance_metric_confidence_interval() {
         );
     }
 }
+
+#[test]
+fn data_governance_responsible_parties() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "modelParameters": {
+                            "datasets": [{
+                                "type": "dataset",
+                                "governance": {
+                                    "owners": [{ "organization": { "name": "Acme" } }],
+                                    "stewards": [{ "contact": { "name": "Jane" } }]
+                                }
+                            }]
+                        }
+                    }
+                }]
+            }),
+        );
+    }
+}

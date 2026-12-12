@@ -235,7 +235,7 @@ expression: actual
               "governance": {
                 "owners": [
                   {
-                    "Contact": {
+                    "contact": {
                       "bom-ref": "contact-1",
                       "name": "Contact",
                       "email": "contact@example.com"
@@ -526,7 +526,7 @@ expression: actual
               "governance": {
                 "owners": [
                   {
-                    "Contact": {
+                    "contact": {
                       "bom-ref": "contact-1",
                       "name": "Contact",
                       "email": "contact@example.com"
@@ -616,7 +616,7 @@ expression: actual
           "governance": {
             "owners": [
               {
-                "Organization": {
+                "organization": {
                   "name": "Organization 1"
                 }
               }

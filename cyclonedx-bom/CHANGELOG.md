@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Model card performance metrics now read and write `confidenceInterval`. It
   was written as `confidence_interval`, which failed schema validation, and a
   schema-conformant `confidenceInterval` was silently dropped.
+- Data governance owners, stewards and custodians are now written as
+  `{"organization": ...}` or `{"contact": ...}`, as in the schema. They were
+  written with capitalized keys, which failed schema validation, and schema-
+  conformant documents failed to parse.
 
 ## 0.9.0 - 2026-11-06
 
