@@ -172,12 +172,6 @@ impl Validate for Component {
             version,
         )
         .add_since(
-            "authors",
-            self.authors.is_some(),
-            SpecVersion::V1_6,
-            version,
-        )
-        .add_since(
             "manufacturer",
             self.manufacturer.is_some(),
             SpecVersion::V1_6,
