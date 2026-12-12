@@ -427,3 +427,18 @@ fn affected_version_with_both_or_neither_version_and_range_is_rejected() {
         }
     }
 }
+
+#[test]
+fn rating_score_keeps_full_precision() {
+    for version in V1_4_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "vulnerabilities": [{
+                    "id": "CVE-2021-44228",
+                    "ratings": [{ "score": 8.123456789, "method": "other" }, { "score": 9.8 }]
+                }]
+            }),
+        );
+    }
+}

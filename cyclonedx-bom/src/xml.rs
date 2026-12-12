@@ -442,6 +442,24 @@ impl FromXmlType for f32 {
     }
 }
 
+impl FromXmlType for f64 {
+    fn xml_type_display() -> String {
+        "xs:decimal".to_string()
+    }
+
+    fn from_xml_value(
+        element: impl ToString,
+        value: impl AsRef<str>,
+    ) -> Result<Self, XmlReadError> {
+        let value = value.as_ref();
+        value.parse().map_err(|_| XmlReadError::InvalidParseError {
+            value: value.to_string(),
+            data_type: Self::xml_type_display(),
+            element: element.to_string(),
+        })
+    }
+}
+
 /// Reads a simple String tag.
 ///
 /// ```xml
