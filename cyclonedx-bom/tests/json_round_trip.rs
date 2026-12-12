@@ -238,6 +238,46 @@ fn licensing_with_only_some_fields() {
     }
 }
 
+#[test]
+fn bom_validation_visits_every_top_level_section() {
+    use cyclonedx_bom::validation::Validate;
+
+    let invalid = [
+        (
+            "metadata lifecycles",
+            json!({ "metadata": { "lifecycles": [{ "phase": "bogus" }] } }),
+        ),
+        (
+            "metadata manufacturer",
+            json!({ "metadata": { "manufacturer": { "url": ["not a url"] } } }),
+        ),
+        (
+            "formulation",
+            json!({ "formulation": [{ "components": [{ "type": "library", "name": "x", "purl": "not a purl" }] }] }),
+        ),
+        (
+            "annotations",
+            json!({ "annotations": [{
+                "subjects": [], "annotator": { "organization": { "name": "Acme" } },
+                "timestamp": "yesterday", "text": "note"
+            }] }),
+        ),
+        (
+            "signature",
+            json!({ "signature": { "algorithm": "bogus", "value": "abc" } }),
+        ),
+    ];
+    for (section, body) in invalid {
+        let version = SpecVersion::V1_6;
+        let bom = Bom::parse_json_value_with_version(wrap(version, body), version)
+            .unwrap_or_else(|e| panic!("{section} should parse: {e:?}"));
+        assert!(
+            !bom.validate_version(version).passed(),
+            "{section} should be validated"
+        );
+    }
+}
+
 const V1_4_AND_LATER: [SpecVersion; 4] = [
     SpecVersion::V1_4,
     SpecVersion::V1_5,
