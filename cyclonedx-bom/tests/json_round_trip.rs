@@ -419,6 +419,27 @@ fn certificate_state_or_extension_mixing_one_of_arms_is_rejected() {
 }
 
 #[test]
+fn deprecated_single_identity_object_is_written_as_a_list() {
+    let identity = json!({ "field": "purl", "confidence": 1.0 });
+    for version in [SpecVersion::V1_6, SpecVersion::V1_7] {
+        let component = |identity: Value| {
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "library",
+                    "evidence": { "identity": identity }
+                }]
+            })
+        };
+        assert_rewrite(
+            version,
+            component(identity.clone()),
+            component(json!([identity.clone()])),
+        );
+    }
+}
+
+#[test]
 fn evidence_callstack_without_frames() {
     let component = |callstack: Value| {
         json!({
