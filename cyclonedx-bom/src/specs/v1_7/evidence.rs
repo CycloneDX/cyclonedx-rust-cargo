@@ -239,6 +239,8 @@ impl FromXml for Occurrence {
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Callstack {
+    /// Optional in the schema, a missing list reads as empty
+    #[serde(default)]
     pub(crate) frames: Frames,
 }
 
@@ -334,7 +336,7 @@ impl FromXml for Callstack {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Frames(pub Vec<Frame>);
 

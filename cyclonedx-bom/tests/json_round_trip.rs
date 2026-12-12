@@ -312,3 +312,23 @@ fn environment_variable_property_without_a_value() {
         assert_rewrite(version, formulation(None), formulation(Some("")));
     }
 }
+
+#[test]
+fn evidence_callstack_without_frames() {
+    let component = |callstack: Value| {
+        json!({
+            "components": [{
+                "type": "library",
+                "name": "library",
+                "evidence": { "callstack": callstack }
+            }]
+        })
+    };
+    for version in V1_5_AND_LATER {
+        assert_rewrite(
+            version,
+            component(json!({})),
+            component(json!({ "frames": [] })),
+        );
+    }
+}

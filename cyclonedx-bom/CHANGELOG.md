@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formulation environment variables given as a property without a `value` now
   parse. The schema does not require the value, but the crate did, so schema-
   conformant documents failed to parse.
+- Component evidence call stacks without `frames` now parse. The schema does
+  not require the field, but the crate did.
 
 ## 0.9.0 - 2026-11-06
 
