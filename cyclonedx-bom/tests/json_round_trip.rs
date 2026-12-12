@@ -207,3 +207,24 @@ fn model_card_dataset_reference() {
         );
     }
 }
+
+#[test]
+fn licensing_with_only_some_fields() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "commercial",
+                    "licenses": [{
+                        "license": {
+                            "name": "Commercial",
+                            "licensing": { "altIds": ["acme-eula"] }
+                        }
+                    }]
+                }]
+            }),
+        );
+    }
+}

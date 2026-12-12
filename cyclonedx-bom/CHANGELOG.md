@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Model card dataset references are now written and read as `{"ref": "..."}`,
   as in the schema. They were written as a bare string, which failed schema
   validation, and schema-conformant references failed to parse.
+- License `licensing` no longer writes `null` for unset fields, which made the
+  output fail schema validation whenever only some licensing fields were set.
 
 ## 0.9.0 - 2026-11-06
 

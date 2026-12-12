@@ -36,13 +36,21 @@ use crate::{
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Licensing {
+    #[serde(skip_serializing_if = "Option::is_none")]
     alt_ids: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     licensor: Option<LicenseContact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     licensee: Option<LicenseContact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     purchaser: Option<LicenseContact>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     purchase_order: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     license_types: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     last_renewal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     expiration: Option<String>,
 }
 
