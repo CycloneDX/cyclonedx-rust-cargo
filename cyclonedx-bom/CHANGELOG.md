@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The composition aggregate `incomplete_first_party_proprietary_only` is now
   recognized. It was misspelled in the parser, so documents using it failed
   validation.
+- Service `data` entries now keep `name`, `description`, `governance`,
+  `source` and `destination` (1.5 and later). Only `flow` and `classification`
+  survived reading, because the legacy classification form was tried first and
+  matched every entry.
 
 ## 0.9.0 - 2026-11-06
 

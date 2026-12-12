@@ -332,3 +332,26 @@ fn evidence_callstack_without_frames() {
         );
     }
 }
+
+#[test]
+fn service_data_flows() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "services": [{
+                    "name": "stock",
+                    "data": [{
+                        "flow": "inbound",
+                        "classification": "PII",
+                        "name": "Consumer to Stock Service",
+                        "description": "Traffic to and from the stock service",
+                        "governance": { "owners": [{ "organization": { "name": "Acme" } }] },
+                        "source": ["https://0.0.0.0"],
+                        "destination": ["https://0.0.0.0"]
+                    }]
+                }]
+            }),
+        );
+    }
+}
