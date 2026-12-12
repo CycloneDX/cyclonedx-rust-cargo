@@ -385,3 +385,45 @@ fn license_choice_with_both_license_and_expression_is_rejected() {
         );
     }
 }
+
+fn vulnerability_affecting(versions: Value) -> Value {
+    json!({
+        "vulnerabilities": [{
+            "id": "CVE-2021-44228",
+            "affects": [{ "ref": "component-1", "versions": versions }]
+        }]
+    })
+}
+
+#[test]
+fn affected_versions_and_ranges() {
+    for version in V1_4_AND_LATER {
+        assert_round_trip(
+            version,
+            vulnerability_affecting(json!([
+                { "version": "2.14.1", "status": "affected" },
+                { "range": "vers:maven/>=2.0.0|<2.15.0", "status": "unaffected" }
+            ])),
+        );
+    }
+}
+
+#[test]
+fn affected_version_with_both_or_neither_version_and_range_is_rejected() {
+    for version in V1_4_AND_LATER {
+        for entry in [
+            json!({ "version": "2.14.1", "range": "vers:maven/<2.15.0" }),
+            json!({ "status": "affected" }),
+        ] {
+            let input = wrap(version, vulnerability_affecting(json!([entry])));
+            assert!(
+                validate_json_with_schema(&input, version).is_err(),
+                "the schema should reject {entry} for {version}"
+            );
+            assert!(
+                Bom::parse_json_value_with_version(input, version).is_err(),
+                "{entry} should be rejected for {version}"
+            );
+        }
+    }
+}
