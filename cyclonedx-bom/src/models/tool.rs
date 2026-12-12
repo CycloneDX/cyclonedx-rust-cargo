@@ -25,6 +25,37 @@ use super::component::Components;
 use super::external_reference::ExternalReferences;
 use super::service::Services;
 
+/// Converts the 1.5 tools object into the legacy list of tools, for writing older spec versions.
+///
+/// Follows cyclonedx-go: a component's supplier name (or else its author) and a service's
+/// provider name become the tool vendor. Data the legacy tool has no place for is lost.
+pub(crate) fn legacy_tools(
+    services: Option<Services>,
+    components: Option<Components>,
+) -> Vec<Tool> {
+    let from_components = components
+        .into_iter()
+        .flat_map(|c| c.0)
+        .map(|component| Tool {
+            vendor: component
+                .supplier
+                .and_then(|supplier| supplier.name)
+                .or(component.author),
+            name: Some(component.name),
+            version: component.version,
+            hashes: component.hashes,
+            external_references: component.external_references,
+        });
+    let from_services = services.into_iter().flat_map(|s| s.0).map(|service| Tool {
+        vendor: service.provider.and_then(|provider| provider.name),
+        name: Some(service.name),
+        version: service.version,
+        hashes: None,
+        external_references: service.external_references,
+    });
+    from_components.chain(from_services).collect()
+}
+
 /// Defines the creation tool(s)
 ///
 /// In version 1.5 the type of this property changed to

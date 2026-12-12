@@ -442,3 +442,51 @@ fn rating_score_keeps_full_precision() {
         );
     }
 }
+
+#[test]
+fn tools_object_is_written_as_a_legacy_list_before_1_5() {
+    let input = wrap(
+        SpecVersion::V1_5,
+        json!({
+            "metadata": {
+                "tools": {
+                    "components": [{
+                        "type": "application",
+                        "name": "cargo-cyclonedx",
+                        "version": "0.5.0",
+                        "supplier": { "name": "CycloneDX" },
+                        "hashes": [{ "alg": "SHA-256", "content": "08f9a6b5c2a1e5e4c3d2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0" }],
+                        "externalReferences": [{ "type": "website", "url": "https://cyclonedx.org" }]
+                    }],
+                    "services": [{ "name": "sbom-service", "version": "1", "provider": { "name": "Acme" } }]
+                }
+            }
+        }),
+    );
+    let bom = Bom::parse_json_value_with_version(input, SpecVersion::V1_5).unwrap();
+
+    for version in [SpecVersion::V1_3, SpecVersion::V1_4] {
+        let mut output = Vec::new();
+        bom.clone().output_as_json(&mut output, version).unwrap();
+        let output: Value = serde_json::from_slice(&output).unwrap();
+
+        let mut tool = json!({
+            "vendor": "CycloneDX",
+            "name": "cargo-cyclonedx",
+            "version": "0.5.0",
+            "hashes": [{ "alg": "SHA-256", "content": "08f9a6b5c2a1e5e4c3d2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0" }]
+        });
+        let service_tool = json!({ "vendor": "Acme", "name": "sbom-service", "version": "1" });
+        if version == SpecVersion::V1_4 {
+            tool["externalReferences"] =
+                json!([{ "type": "website", "url": "https://cyclonedx.org" }]);
+        }
+        pretty_assertions::assert_eq!(
+            output["metadata"]["tools"],
+            json!([tool, service_tool]),
+            "{version}"
+        );
+        validate_json_with_schema(&output, version)
+            .unwrap_or_else(|e| panic!("output is not schema-valid for {version}: {e:?}"));
+    }
+}
