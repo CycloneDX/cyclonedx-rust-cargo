@@ -50,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was written as `{"Unknown": "Unknown"}`.
 - Validation now accepts signature algorithms given as an absolute URI, which
   JSF allows.
+- The composition aggregate `incomplete_first_party_proprietary_only` is now
+  recognized. It was misspelled in the parser, so documents using it failed
+  validation.
 
 ## 0.9.0 - 2026-11-06
 
