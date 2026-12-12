@@ -18,7 +18,8 @@
 
 use std::{convert::TryFrom, str::FromStr};
 
-use fluent_uri::UriRef as Url;
+/// The schemas use `format: iri-reference`, which allows non-ASCII characters (RFC 3987)
+use fluent_uri::IriRef as Url;
 use purl::{GenericPurl, GenericPurlBuilder};
 use thiserror::Error;
 
@@ -157,5 +158,11 @@ mod test {
             validation_result,
             Err("Uri does not conform to RFC 3986".into()),
         );
+    }
+
+    #[test]
+    fn it_should_accept_iris() {
+        assert!(validate_uri(&Uri::new("https://例え.テスト/パス?q=ü")).is_ok());
+        assert!(validate_uri(&Uri::new("https://example.com/a b")).is_err());
     }
 }
