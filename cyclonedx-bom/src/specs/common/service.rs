@@ -605,10 +605,13 @@ pub(crate) mod base {
     #[derive(Debug, Deserialize, Serialize, PartialEq)]
     #[serde(rename_all = "camelCase", untagged)]
     pub(crate) enum Data {
-        /// Legacy entry type until version 1.4
-        Classification(Vec<DataClassification>),
+        /// Tried first: untagged enums take the first variant that matches, and
+        /// every item that matches `DataClassification` also matches `ServiceData`,
+        /// so the other order dropped every field but `flow` and `classification`.
         #[versioned("1.5", "1.6", "1.7")]
         ServiceData(Vec<ServiceData>),
+        /// Legacy entry type until version 1.4
+        Classification(Vec<DataClassification>),
     }
 
     impl From<models::service::Data> for Data {

@@ -522,7 +522,13 @@ impl FromXml for EnvironmentVars {
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged, rename_all_fields = "camelCase")]
 pub(crate) enum EnvironmentVar {
-    Property { name: String, value: String },
+    Property {
+        name: String,
+        /// The schema does not require a value, read a missing one as empty like
+        /// `Property` does
+        #[serde(default)]
+        value: String,
+    },
     Value(String),
 }
 

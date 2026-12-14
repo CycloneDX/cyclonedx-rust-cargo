@@ -34,6 +34,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validation, and schema-conformant references failed to parse.
 - License `licensing` no longer writes `null` for unset fields, which made the
   output fail schema validation whenever only some licensing fields were set.
+- Vulnerability affected versions without a `status` now parse, using the
+  schema default `affected`. The field was required, so schema-conformant
+  documents failed to parse.
+- BOMs for 1.5 and later without a `version` now parse, using the schema
+  default of 1. The field was required for every spec version, but the schema
+  made it optional in 1.5.
+- Formulation environment variables given as a property without a `value` now
+  parse. The schema does not require the value, but the crate did, so schema-
+  conformant documents failed to parse.
+- Component evidence call stacks without `frames` now parse. The schema does
+  not require the field, but the crate did.
+- Signature algorithms given as a URI, which JSF allows, now parse and are
+  written back unchanged. They failed to parse, and an unrecognized algorithm
+  was written as `{"Unknown": "Unknown"}`.
+- Validation now accepts signature algorithms given as an absolute URI, which
+  JSF allows.
+- The composition aggregate `incomplete_first_party_proprietary_only` is now
+  recognized. It was misspelled in the parser, so documents using it failed
+  validation.
+- Service `data` entries now keep `name`, `description`, `governance`,
+  `source` and `destination` (1.5 and later). Only `flow` and `classification`
+  survived reading, because the legacy classification form was tried first and
+  matched every entry.
 
 ## 0.9.0 - 2026-11-06
 

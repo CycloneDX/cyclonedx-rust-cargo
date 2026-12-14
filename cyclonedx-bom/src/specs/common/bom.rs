@@ -133,6 +133,11 @@ pub(crate) mod base {
     pub(crate) struct Bom {
         bom_format: BomFormat,
         spec_version: SpecVersion,
+        #[versioned("1.3", "1.4")]
+        version: u32,
+        /// Optional since 1.5, where the schema defaults it to 1
+        #[versioned("1.5", "1.6", "1.7")]
+        #[serde(default = "default_version")]
         version: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
         serial_number: Option<UrnUuid>,
@@ -172,6 +177,11 @@ pub(crate) mod base {
         #[versioned("1.7")]
         #[serde(skip_serializing_if = "Option::is_none")]
         citations: Option<Citations>,
+    }
+
+    #[versioned("1.5", "1.6", "1.7")]
+    fn default_version() -> u32 {
+        1
     }
 
     impl TryFrom<models::bom::Bom> for Bom {

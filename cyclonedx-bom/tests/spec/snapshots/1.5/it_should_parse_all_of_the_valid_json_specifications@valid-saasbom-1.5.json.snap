@@ -1,5 +1,6 @@
 ---
 source: cyclonedx-bom/tests/specification_tests_v1_5.rs
+assertion_line: 61
 expression: bom_output
 input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
 ---
@@ -36,20 +37,52 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
       "authenticated": true,
       "data": [
         {
+          "name": "Consumer to Stock Service",
+          "description": "Traffic to/from consumer to service",
           "flow": "bi-directional",
-          "classification": "Customer"
+          "classification": "Customer",
+          "source": [
+            "https://0.0.0.0"
+          ],
+          "destination": [
+            "https://0.0.0.0"
+          ]
         },
         {
+          "name": "Stock Service to MS-1",
+          "description": "Traffic to/from stock service to microservice-1",
           "flow": "bi-directional",
-          "classification": "PII"
+          "classification": "PII",
+          "source": [
+            "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-1.example.com"
+          ],
+          "destination": [
+            "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-1.example.com"
+          ]
         },
         {
+          "name": "Stock Service to MS-2",
+          "description": "Traffic to/from stock service to microservice-2",
           "flow": "bi-directional",
-          "classification": "PIFI"
+          "classification": "PIFI",
+          "source": [
+            "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-2.example.com"
+          ],
+          "destination": [
+            "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-2.example.com"
+          ]
         },
         {
+          "name": "Stock Service to MS-3",
+          "description": "Traffic to/from stock service to microservice-3",
           "flow": "bi-directional",
-          "classification": "Public"
+          "classification": "Public",
+          "source": [
+            "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-3.example.com"
+          ],
+          "destination": [
+            "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-3.example.com"
+          ]
         }
       ],
       "externalReferences": [
@@ -77,12 +110,37 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
           "authenticated": true,
           "data": [
             {
+              "name": "Stock Service to MS-1",
+              "description": "Traffic to/from stock service to microservice-1",
               "flow": "bi-directional",
-              "classification": "PII"
+              "classification": "PII",
+              "governance": {
+                "owners": [
+                  {
+                    "organization": {
+                      "name": "Customer Name"
+                    }
+                  }
+                ]
+              },
+              "source": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#stock-ticker-service"
+              ],
+              "destination": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#stock-ticker-service"
+              ]
             },
             {
+              "name": "MS-1 to Database",
+              "description": "Traffic to/from microservice-1 to database",
               "flow": "bi-directional",
-              "classification": "PII"
+              "classification": "PII",
+              "source": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-1-pgsql.example.com"
+              ],
+              "destination": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-1-pgsql.example.com"
+              ]
             }
           ],
           "externalReferences": [
@@ -111,8 +169,16 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
           "authenticated": true,
           "data": [
             {
+              "name": "Stock Service to MS-2",
+              "description": "Traffic to/from stock service to microservice-2",
               "flow": "bi-directional",
-              "classification": "PIFI"
+              "classification": "PIFI",
+              "source": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#stock-ticker-service"
+              ],
+              "destination": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#stock-ticker-service"
+              ]
             }
           ],
           "externalReferences": [
@@ -141,12 +207,25 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
           "authenticated": true,
           "data": [
             {
+              "name": "Stock Service to MS-3",
+              "description": "Traffic to/from stock service to microservice-3",
               "flow": "bi-directional",
-              "classification": "Public"
+              "classification": "Public",
+              "source": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#stock-ticker-service"
+              ],
+              "destination": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#stock-ticker-service"
+              ]
             },
             {
+              "name": "MS-3 to S3",
+              "description": "Data pushed from microservice-3 to S3 bucket",
               "flow": "outbound",
-              "classification": "Public"
+              "classification": "Public",
+              "destination": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#s3-example.amazon.com"
+              ]
             }
           ],
           "externalReferences": [
@@ -169,8 +248,16 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
           "authenticated": true,
           "data": [
             {
+              "name": "MS-1 to Database",
+              "description": "Traffic to/from microservice-1 to database",
               "flow": "bi-directional",
-              "classification": "PII"
+              "classification": "PII",
+              "source": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-1.example.com"
+              ],
+              "destination": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-1.example.com"
+              ]
             }
           ],
           "trustZone": "Acme Private Zone"
@@ -186,8 +273,13 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-saasbom-1.5.json
           "authenticated": true,
           "data": [
             {
+              "name": "MS-3 to S3",
+              "description": "Data pushed from microservice-3 to S3 bucket",
               "flow": "inbound",
-              "classification": "Public"
+              "classification": "Public",
+              "source": [
+                "urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/1#ms-3.example.com"
+              ]
             }
           ],
           "trustZone": "Public Internet"

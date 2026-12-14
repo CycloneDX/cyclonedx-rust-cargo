@@ -34,24 +34,37 @@ fn spec_version_string(version: SpecVersion) -> &'static str {
     }
 }
 
-/// Wraps `body` in a BOM for `version`, then checks that the input is
-/// schema-valid, parses, writes back out identically, and is still valid.
-#[track_caller]
-fn assert_round_trip(version: SpecVersion, body: Value) {
-    let mut input = json!({
+fn wrap(version: SpecVersion, body: Value) -> Value {
+    let mut bom = json!({
         "bomFormat": "CycloneDX",
         "specVersion": spec_version_string(version),
         "version": 1,
     });
-    input
-        .as_object_mut()
+    bom.as_object_mut()
         .unwrap()
         .extend(body.as_object().expect("body must be an object").clone());
+    bom
+}
+
+/// Wraps `body` in a BOM for `version`, then checks that the input is
+/// schema-valid, parses, writes back out identically, and is still valid.
+#[track_caller]
+fn assert_round_trip(version: SpecVersion, body: Value) {
+    assert_rewrite(version, body.clone(), body);
+}
+
+/// Like [`assert_round_trip`], but the output is expected to be `expected`,
+/// for documents the crate normalizes (for example by writing out a schema
+/// default).
+#[track_caller]
+fn assert_rewrite(version: SpecVersion, body: Value, expected: Value) {
+    let input = wrap(version, body);
+    let expected = wrap(version, expected);
 
     validate_json_with_schema(&input, version)
         .unwrap_or_else(|e| panic!("test input is not schema-valid for {version}: {e:?}"));
 
-    let bom = Bom::parse_json_value_with_version(input.clone(), version)
+    let bom = Bom::parse_json_value_with_version(input, version)
         .unwrap_or_else(|e| panic!("failed to parse for {version}: {e:?}"));
 
     let mut output = Vec::new();
@@ -59,11 +72,7 @@ fn assert_round_trip(version: SpecVersion, body: Value) {
         .unwrap_or_else(|e| panic!("failed to write for {version}: {e:?}"));
     let output: Value = serde_json::from_slice(&output).unwrap();
 
-    pretty_assertions::assert_eq!(
-        output,
-        input,
-        "round trip changed the document for {version}"
-    );
+    pretty_assertions::assert_eq!(output, expected, "unexpected output for {version}");
     validate_json_with_schema(&output, version)
         .unwrap_or_else(|e| panic!("output is not schema-valid for {version}: {e:?}"));
 }
@@ -222,6 +231,124 @@ fn licensing_with_only_some_fields() {
                             "name": "Commercial",
                             "licensing": { "altIds": ["acme-eula"] }
                         }
+                    }]
+                }]
+            }),
+        );
+    }
+}
+
+const V1_4_AND_LATER: [SpecVersion; 4] = [
+    SpecVersion::V1_4,
+    SpecVersion::V1_5,
+    SpecVersion::V1_6,
+    SpecVersion::V1_7,
+];
+
+#[test]
+fn affected_version_without_status_defaults_to_affected() {
+    let vulnerability = |status: Option<&str>| {
+        let mut version = json!({ "version": "1.0" });
+        if let Some(status) = status {
+            version["status"] = json!(status);
+        }
+        json!({
+            "vulnerabilities": [{
+                "id": "CVE-2021-44228",
+                "affects": [{ "ref": "component-1", "versions": [version] }]
+            }]
+        })
+    };
+    for version in V1_4_AND_LATER {
+        assert_rewrite(
+            version,
+            vulnerability(None),
+            vulnerability(Some("affected")),
+        );
+    }
+}
+
+#[test]
+fn bom_without_a_version_defaults_to_one() {
+    for version in V1_5_AND_LATER {
+        let input =
+            json!({ "bomFormat": "CycloneDX", "specVersion": spec_version_string(version) });
+        validate_json_with_schema(&input, version).expect("input should be schema-valid");
+
+        let bom = Bom::parse_json_value_with_version(input, version)
+            .unwrap_or_else(|e| panic!("failed to parse for {version}: {e:?}"));
+        assert_eq!(bom.version, 1);
+    }
+}
+
+#[test]
+fn bom_without_a_version_is_rejected_before_1_5() {
+    for version in [SpecVersion::V1_3, SpecVersion::V1_4] {
+        let input =
+            json!({ "bomFormat": "CycloneDX", "specVersion": spec_version_string(version) });
+        assert!(Bom::parse_json_value_with_version(input, version).is_err());
+    }
+}
+
+#[test]
+fn environment_variable_property_without_a_value() {
+    let formulation = |value: Option<&str>| {
+        let mut property = json!({ "name": "ONLY_NAME" });
+        if let Some(value) = value {
+            property["value"] = json!(value);
+        }
+        json!({
+            "formulation": [{
+                "workflows": [{
+                    "bom-ref": "workflow-1",
+                    "uid": "workflow-1",
+                    "taskTypes": ["build"],
+                    "inputs": [{ "environmentVars": [property, "RAW"] }]
+                }]
+            }]
+        })
+    };
+    for version in [SpecVersion::V1_6, SpecVersion::V1_7] {
+        assert_rewrite(version, formulation(None), formulation(Some("")));
+    }
+}
+
+#[test]
+fn evidence_callstack_without_frames() {
+    let component = |callstack: Value| {
+        json!({
+            "components": [{
+                "type": "library",
+                "name": "library",
+                "evidence": { "callstack": callstack }
+            }]
+        })
+    };
+    for version in V1_5_AND_LATER {
+        assert_rewrite(
+            version,
+            component(json!({})),
+            component(json!({ "frames": [] })),
+        );
+    }
+}
+
+#[test]
+fn service_data_flows() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "services": [{
+                    "name": "stock",
+                    "data": [{
+                        "flow": "inbound",
+                        "classification": "PII",
+                        "name": "Consumer to Stock Service",
+                        "description": "Traffic to and from the stock service",
+                        "governance": { "owners": [{ "organization": { "name": "Acme" } }] },
+                        "source": ["https://0.0.0.0"],
+                        "destination": ["https://0.0.0.0"]
                     }]
                 }]
             }),

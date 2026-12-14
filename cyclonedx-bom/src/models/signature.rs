@@ -122,12 +122,16 @@ pub enum Algorithm {
     HS256,
     HS384,
     HS512,
+    #[strum(default)]
     Unknown(String),
 }
 
 pub fn validate_algorithm(algorithm: &Algorithm) -> Result<(), ValidationError> {
     if let Algorithm::Unknown(unknown) = algorithm {
-        return Err(format!("Unknown algorithm '{unknown}'").into());
+        // JSF also allows any absolute URI as the algorithm
+        if fluent_uri::Uri::parse(unknown.as_str()).is_err() {
+            return Err(format!("Unknown algorithm '{unknown}'").into());
+        }
     }
     Ok(())
 }
@@ -152,5 +156,23 @@ impl Algorithm {
             "HS512" => Algorithm::HS512,
             unknown => Algorithm::Unknown(unknown.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn it_should_accept_named_and_uri_algorithms() {
+        assert!(validate_algorithm(&Algorithm::ES256).is_ok());
+        assert!(
+            validate_algorithm(&Algorithm::new_unchecked("https://example.com/alg#custom")).is_ok()
+        );
+    }
+
+    #[test]
+    fn it_should_reject_unknown_algorithms_that_are_not_uris() {
+        assert!(validate_algorithm(&Algorithm::new_unchecked("NOT-AN-ALG")).is_err());
     }
 }

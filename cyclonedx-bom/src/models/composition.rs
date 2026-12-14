@@ -103,7 +103,7 @@ impl AggregateType {
             "complete" => Self::Complete,
             "incomplete" => Self::Incomplete,
             "incomplete_first_party_only" => Self::IncompleteFirstPartyOnly,
-            "incomplete_first_party_propprietary_only" => Self::IncompleteFirstPartyProprietaryOnly,
+            "incomplete_first_party_proprietary_only" => Self::IncompleteFirstPartyProprietaryOnly,
             "incomplete_first_party_opensource_only" => Self::IncompleteFirstPartyOpensourceOnly,
             "incomplete_third_party_only" => Self::IncompleteThirdPartyOnly,
             "incomplete_third_party_proprietary_only" => Self::IncompleteThirdPartyProprietaryOnly,
@@ -121,6 +121,27 @@ mod test {
 
     use super::*;
     use pretty_assertions::assert_eq;
+
+    #[test]
+    fn it_should_parse_every_aggregate_type_it_displays() {
+        for aggregate in [
+            AggregateType::Complete,
+            AggregateType::Incomplete,
+            AggregateType::IncompleteFirstPartyOnly,
+            AggregateType::IncompleteThirdPartyOnly,
+            AggregateType::Unknown,
+            AggregateType::NotSpecified,
+            AggregateType::IncompleteFirstPartyProprietaryOnly,
+            AggregateType::IncompleteFirstPartyOpensourceOnly,
+            AggregateType::IncompleteThirdPartyProprietaryOnly,
+            AggregateType::IncompleteThirdPartyOpensourceOnly,
+        ] {
+            assert_eq!(
+                AggregateType::new_unchecked(aggregate.to_string()),
+                aggregate
+            );
+        }
+    }
 
     #[test]
     fn it_should_pass_validation() {
