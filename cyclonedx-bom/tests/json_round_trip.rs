@@ -1,0 +1,230 @@
+/*
+ * This file is part of CycloneDX Rust Cargo.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+//! Schema-valid JSON documents must survive a read and a write unchanged.
+//!
+//! Each case is a small document using a field the crate once got wrong.
+
+use cyclonedx_bom::models::bom::{Bom, SpecVersion};
+use serde_json::{json, Value};
+use test_utils::validate_json_with_schema;
+
+fn spec_version_string(version: SpecVersion) -> &'static str {
+    match version {
+        SpecVersion::V1_3 => "1.3",
+        SpecVersion::V1_4 => "1.4",
+        SpecVersion::V1_5 => "1.5",
+        SpecVersion::V1_6 => "1.6",
+        SpecVersion::V1_7 => "1.7",
+    }
+}
+
+/// Wraps `body` in a BOM for `version`, then checks that the input is
+/// schema-valid, parses, writes back out identically, and is still valid.
+#[track_caller]
+fn assert_round_trip(version: SpecVersion, body: Value) {
+    let mut input = json!({
+        "bomFormat": "CycloneDX",
+        "specVersion": spec_version_string(version),
+        "version": 1,
+    });
+    input
+        .as_object_mut()
+        .unwrap()
+        .extend(body.as_object().expect("body must be an object").clone());
+
+    validate_json_with_schema(&input, version)
+        .unwrap_or_else(|e| panic!("test input is not schema-valid for {version}: {e:?}"));
+
+    let bom = Bom::parse_json_value_with_version(input.clone(), version)
+        .unwrap_or_else(|e| panic!("failed to parse for {version}: {e:?}"));
+
+    let mut output = Vec::new();
+    bom.output_as_json(&mut output, version)
+        .unwrap_or_else(|e| panic!("failed to write for {version}: {e:?}"));
+    let output: Value = serde_json::from_slice(&output).unwrap();
+
+    pretty_assertions::assert_eq!(
+        output,
+        input,
+        "round trip changed the document for {version}"
+    );
+    validate_json_with_schema(&output, version)
+        .unwrap_or_else(|e| panic!("output is not schema-valid for {version}: {e:?}"));
+}
+
+const V1_5_AND_LATER: [SpecVersion; 3] = [SpecVersion::V1_5, SpecVersion::V1_6, SpecVersion::V1_7];
+
+#[test]
+fn composition_bom_ref() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "compositions": [{ "bom-ref": "composition-1", "aggregate": "complete" }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn model_card_bom_ref() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": { "bom-ref": "model-card-1" }
+                }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn model_card_dataset_bom_ref() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "modelParameters": {
+                            "datasets": [{ "bom-ref": "dataset-1", "type": "dataset" }]
+                        }
+                    }
+                }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn workspace_volume_size_allocated() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "formulation": [{
+                    "workflows": [{
+                        "bom-ref": "workflow-1",
+                        "uid": "workflow-1",
+                        "taskTypes": ["build"],
+                        "workspaces": [{
+                            "bom-ref": "workspace-1",
+                            "uid": "workspace-1",
+                            "volume": { "mode": "filesystem", "sizeAllocated": "10GB" }
+                        }]
+                    }]
+                }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn performance_metric_confidence_interval() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "quantitativeAnalysis": {
+                            "performanceMetrics": [{
+                                "type": "accuracy",
+                                "value": "0.9",
+                                "confidenceInterval": { "lowerBound": "0.8", "upperBound": "0.95" }
+                            }]
+                        }
+                    }
+                }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn data_governance_responsible_parties() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "modelParameters": {
+                            "datasets": [{
+                                "type": "dataset",
+                                "governance": {
+                                    "owners": [{ "organization": { "name": "Acme" } }],
+                                    "stewards": [{ "contact": { "name": "Jane" } }]
+                                }
+                            }]
+                        }
+                    }
+                }]
+            }),
+        );
+    }
+}
+#[test]
+fn model_card_dataset_reference() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "machine-learning-model",
+                    "name": "model",
+                    "modelCard": {
+                        "modelParameters": { "datasets": [{ "ref": "training-data" }] }
+                    }
+                }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn licensing_with_only_some_fields() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "commercial",
+                    "licenses": [{
+                        "license": {
+                            "name": "Commercial",
+                            "licensing": { "altIds": ["acme-eula"] }
+                        }
+                    }]
+                }]
+            }),
+        );
+    }
+}

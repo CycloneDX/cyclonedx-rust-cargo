@@ -1,5 +1,6 @@
 ---
 source: cyclonedx-bom/tests/specification_tests_v1_5.rs
+assertion_line: 61
 expression: bom_output
 input_file: cyclonedx-bom/tests/spec/1.5/valid-formulation-1.5.json
 ---
@@ -284,6 +285,7 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-formulation-1.5.json
                 "name": "My volume",
                 "mode": "filesystem",
                 "path": "/",
+                "sizeAllocated": "10GB",
                 "persistent": true,
                 "remote": false
               }

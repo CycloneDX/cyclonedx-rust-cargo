@@ -1,6 +1,6 @@
 ---
 source: cyclonedx-bom/tests/specification_tests_v1_5.rs
-assertion_line: 55
+assertion_line: 61
 expression: bom_output
 input_file: cyclonedx-bom/tests/spec/1.5/valid-machine-learning-1.5.json
 ---
@@ -51,7 +51,11 @@ input_file: cyclonedx-bom/tests/spec/1.5/valid-machine-learning-1.5.json
             {
               "type": "The type of performance metric",
               "value": "The value of the performance metric",
-              "slice": "The name of the slice this metric was computed on. By default, assume this metric is not sliced"
+              "slice": "The name of the slice this metric was computed on. By default, assume this metric is not sliced",
+              "confidenceInterval": {
+                "lowerBound": "The lower bound of the confidence interval",
+                "upperBound": "The upper bound of the confidence interval"
+              }
             }
           ],
           "graphics": {

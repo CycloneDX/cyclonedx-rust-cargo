@@ -46,7 +46,7 @@ use super::attachment::Attachment;
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ComponentData {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "bom-ref", skip_serializing_if = "Option::is_none")]
     pub(crate) bom_ref: Option<BomReference>,
     #[serde(rename = "type")]
     pub(crate) data_type: String,

@@ -1,5 +1,6 @@
 ---
 source: cyclonedx-bom/src/specs/common/bom.rs
+assertion_line: 884
 expression: actual
 ---
 {
@@ -216,7 +217,7 @@ expression: actual
         "value": "1234567890"
       },
       "modelCard": {
-        "bomRef": "modelcard-1",
+        "bom-ref": "modelcard-1",
         "modelParameters": {
           "approach": {
             "type": "supervised"
@@ -226,7 +227,7 @@ expression: actual
           "modelArchitecture": "Model",
           "datasets": [
             {
-              "bomRef": "dataset-1",
+              "bom-ref": "dataset-1",
               "type": "dataset",
               "name": "Training Data",
               "contents": {
@@ -236,7 +237,7 @@ expression: actual
               "governance": {
                 "owners": [
                   {
-                    "Contact": {
+                    "contact": {
                       "bom-ref": "contact-1",
                       "name": "Contact",
                       "email": "contact@example.com"
@@ -262,7 +263,7 @@ expression: actual
             {
               "type": "metric-1",
               "value": "metric value",
-              "confidence_interval": {
+              "confidenceInterval": {
                 "lowerBound": "low",
                 "upperBound": "high"
               }
@@ -509,7 +510,7 @@ expression: actual
         "value": "1234567890"
       },
       "modelCard": {
-        "bomRef": "modelcard-1",
+        "bom-ref": "modelcard-1",
         "modelParameters": {
           "approach": {
             "type": "supervised"
@@ -519,7 +520,7 @@ expression: actual
           "modelArchitecture": "Model",
           "datasets": [
             {
-              "bomRef": "dataset-1",
+              "bom-ref": "dataset-1",
               "type": "dataset",
               "name": "Training Data",
               "contents": {
@@ -529,7 +530,7 @@ expression: actual
               "governance": {
                 "owners": [
                   {
-                    "Contact": {
+                    "contact": {
                       "bom-ref": "contact-1",
                       "name": "Contact",
                       "email": "contact@example.com"
@@ -555,7 +556,7 @@ expression: actual
             {
               "type": "metric-1",
               "value": "metric value",
-              "confidence_interval": {
+              "confidenceInterval": {
                 "lowerBound": "low",
                 "upperBound": "high"
               }
@@ -619,7 +620,7 @@ expression: actual
           "governance": {
             "owners": [
               {
-                "Organization": {
+                "organization": {
                   "name": "Organization 1"
                 }
               }
@@ -699,7 +700,7 @@ expression: actual
   ],
   "compositions": [
     {
-      "bomRef": "composition-ref",
+      "bom-ref": "composition-ref",
       "aggregate": "aggregate",
       "assemblies": [
         "assembly-ref"

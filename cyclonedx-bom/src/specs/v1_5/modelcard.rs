@@ -40,7 +40,7 @@ use super::component_data::{ComponentData, GraphicsCollection};
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ModelCard {
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "bom-ref", skip_serializing_if = "Option::is_none")]
     pub(crate) bom_ref: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) model_parameters: Option<ModelParameters>,
@@ -514,14 +514,18 @@ impl FromXml for Datasets {
 #[serde(rename_all = "camelCase", untagged)]
 pub(crate) enum Dataset {
     Component(ComponentData),
-    Reference(String),
+    /// A reference to a data component, written as `{"ref": "..."}`
+    Reference {
+        #[serde(rename = "ref")]
+        reference: String,
+    },
 }
 
 impl From<models::modelcard::Dataset> for Dataset {
     fn from(other: models::modelcard::Dataset) -> Self {
         match other {
             models::modelcard::Dataset::Component(component) => Self::Component(component.into()),
-            models::modelcard::Dataset::Reference(reference) => Self::Reference(reference),
+            models::modelcard::Dataset::Reference(reference) => Self::Reference { reference },
         }
     }
 }
@@ -532,7 +536,7 @@ impl From<Dataset> for models::modelcard::Dataset {
             Dataset::Component(component) => {
                 models::modelcard::Dataset::Component(component.into())
             }
-            Dataset::Reference(reference) => models::modelcard::Dataset::Reference(reference),
+            Dataset::Reference { reference } => models::modelcard::Dataset::Reference(reference),
         }
     }
 }
@@ -551,7 +555,7 @@ impl ToXml for Dataset {
             Dataset::Component(component) => {
                 component.write_xml_named_element(writer, DATASET_TAG)?;
             }
-            Dataset::Reference(reference) => {
+            Dataset::Reference { reference } => {
                 write_start_tag(writer, DATASET_TAG)?;
                 write_simple_tag(writer, REF_TAG, reference)?;
                 write_close_tag(writer, DATASET_TAG)?;
@@ -571,8 +575,8 @@ impl FromXml for Dataset {
     where
         Self: Sized,
     {
-        // Reference is deprecated, so we don't attempt to read it (it's not even part of the
-        // json.schema specification)
+        // TODO: a `<dataset>` holding only a `<ref>` is not read yet; it is parsed as inline
+        // component data.
         Ok(Self::Component(ComponentData::read_xml_element(
             event_reader,
             element_name,
@@ -761,6 +765,7 @@ impl FromXml for PerformanceMetrics {
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct PerformanceMetric {
     #[serde(skip_serializing_if = "Option::is_none", rename = "type")]
     pub(crate) metric_type: Option<String>,

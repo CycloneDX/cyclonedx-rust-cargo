@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and read as `{"signers": [...]}` and `{"chain": [...]}`, the form in the
   schema. They were previously written as a bare array, which made the two
   variants identical and failed to parse schema-conformant documents. ([#908])
+- Compositions now read and write their reference as `bom-ref`, as in the
+  schema. It was written as `bomRef`, which failed schema validation, and a
+  schema-conformant `bom-ref` was silently dropped.
+- Model cards and component data (datasets) now read and write their reference
+  as `bom-ref`. It was written as `bomRef`, which failed schema validation,
+  and a schema-conformant `bom-ref` was silently dropped.
+- Formulation workspace volumes now read and write `sizeAllocated`. It was
+  written as `size_allocated`, which failed schema validation, and a schema-
+  conformant `sizeAllocated` was silently dropped.
+- Model card performance metrics now read and write `confidenceInterval`. It
+  was written as `confidence_interval`, which failed schema validation, and a
+  schema-conformant `confidenceInterval` was silently dropped.
+- Data governance owners, stewards and custodians are now written as
+  `{"organization": ...}` or `{"contact": ...}`, as in the schema. They were
+  written with capitalized keys, which failed schema validation, and schema-
+  conformant documents failed to parse.
+- Model card dataset references are now written and read as `{"ref": "..."}`,
+  as in the schema. They were written as a bare string, which failed schema
+  validation, and schema-conformant references failed to parse.
+- License `licensing` no longer writes `null` for unset fields, which made the
+  output fail schema validation whenever only some licensing fields were set.
 
 ## 0.9.0 - 2026-11-06
 
