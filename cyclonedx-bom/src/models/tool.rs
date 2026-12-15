@@ -28,7 +28,8 @@ use super::service::Services;
 /// Converts the 1.5 tools object into the legacy list of tools, for writing older spec versions.
 ///
 /// Follows cyclonedx-go: a component's supplier name (or else its author) and a service's
-/// provider name become the tool vendor. Data the legacy tool has no place for is lost.
+/// provider name become the tool vendor. A component with neither falls back to its `authors`,
+/// joined as for the legacy component `author`. Data the legacy tool has no place for is lost.
 pub(crate) fn legacy_tools(
     services: Option<Services>,
     components: Option<Components>,
@@ -40,7 +41,13 @@ pub(crate) fn legacy_tools(
             vendor: component
                 .supplier
                 .and_then(|supplier| supplier.name)
-                .or(component.author),
+                .or(component.author)
+                .or_else(|| {
+                    component
+                        .authors
+                        .as_deref()
+                        .and_then(super::organization::legacy_author)
+                }),
             name: Some(component.name),
             version: component.version,
             hashes: component.hashes,
