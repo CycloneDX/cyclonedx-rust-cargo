@@ -56,7 +56,13 @@ impl Validate for AttachedText {
         );
 
         if let Some(encoding) = &self.encoding {
-            match (encoding, STANDARD.decode(self.content.clone())) {
+            // Base64 is often wrapped into lines, and XML's base64Binary allows whitespace
+            let content: Vec<u8> = self
+                .content
+                .bytes()
+                .filter(|byte| !byte.is_ascii_whitespace())
+                .collect();
+            match (encoding, STANDARD.decode(content)) {
                 (Encoding::Base64, Ok(_)) => (),
                 (Encoding::Base64, Err(_)) => {
                     context.add_field("content", &self.content, |_| {
@@ -142,7 +148,7 @@ mod test {
         let validation_result = AttachedText {
             content_type: Some(NormalizedString("spaces and \ttabs".to_string())),
             encoding: Some(Encoding::Base64),
-            content: "not base64 encoded".to_string(),
+            content: "not base64 encoded!".to_string(),
         }
         .validate();
 
@@ -184,5 +190,16 @@ mod test {
         .validate();
 
         assert!(validation_result.passed());
+    }
+
+    #[test]
+    fn it_should_accept_line_wrapped_base64() {
+        let text = |content: &str| AttachedText {
+            content_type: None,
+            encoding: Some(Encoding::Base64),
+            content: content.to_string(),
+        };
+        assert!(text("aGVsbG8g\nd29ybGQ=\r\n").validate().passed());
+        assert!(!text("aGVsbG8g\nd29y*GQ=").validate().passed());
     }
 }

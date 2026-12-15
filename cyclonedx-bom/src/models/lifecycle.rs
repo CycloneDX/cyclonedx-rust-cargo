@@ -16,7 +16,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+use crate::models::bom::SpecVersion;
 use crate::prelude::NormalizedString;
+use crate::validation::{Validate, ValidationContext, ValidationError, ValidationResult};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lifecycles(pub Vec<Lifecycle>);
@@ -69,6 +71,24 @@ impl Phase {
             unknown => Self::Unknown(unknown.to_string()),
         }
     }
+}
+
+impl Validate for Lifecycles {
+    fn validate_version(&self, _version: SpecVersion) -> ValidationResult {
+        ValidationContext::new()
+            .add_list("inner", &self.0, |lifecycle| match lifecycle {
+                Lifecycle::Phase(phase) => validate_phase(phase),
+                Lifecycle::Description(_) => Ok(()),
+            })
+            .into()
+    }
+}
+
+pub fn validate_phase(phase: &Phase) -> Result<(), ValidationError> {
+    if let Phase::Unknown(unknown) = phase {
+        return Err(format!("Unknown lifecycle phase '{unknown}'").into());
+    }
+    Ok(())
 }
 
 /// A description of a `Lifecycle`.

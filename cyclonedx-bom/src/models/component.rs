@@ -172,19 +172,11 @@ impl Validate for Component {
         ctx.add_field_option("group", self.group.as_ref(), validate_normalized_string);
         ctx.add_field("name", &self.name, validate_normalized_string);
         ctx.add_field_option("version", self.version.as_ref(), validate_normalized_string);
-        ctx.add_field_option(
-            "description",
-            self.description.as_ref(),
-            validate_normalized_string,
-        );
+        // `description` and `copyright` are free text: JSON allows any string, and XML
+        // normalizes line breaks in an `xs:normalizedString` instead of rejecting them.
         ctx.add_enum_option("scope", self.scope.as_ref(), validate_scope);
         ctx.add_struct_option("hashes", self.hashes.as_ref(), version);
         ctx.add_struct_option("licenses", self.licenses.as_ref(), version);
-        ctx.add_field_option(
-            "copyright",
-            self.copyright.as_ref(),
-            validate_normalized_string,
-        );
         ctx.add_field_option("cpe", self.cpe.as_ref(), validate_cpe);
         ctx.add_field_option("purl", self.purl.as_ref(), validate_purl);
         ctx.add_struct_option("swid", self.swid.as_ref(), version);
@@ -1085,10 +1077,6 @@ mod test {
                             "version",
                             "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"
                         ),
-                        validation::field(
-                            "description",
-                            "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"
-                        ),
                         validation::r#enum(
                             "scope",
                             "Unknown scope"
@@ -1118,10 +1106,6 @@ mod test {
                                     )
                                 )]
                             )
-                        ),
-                        validation::field(
-                            "copyright",
-                            "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"
                         ),
                         validation::field(
                             "cpe",
