@@ -335,6 +335,27 @@ impl ValidationContext {
         self
     }
 
+    /// Reports `field` when it is set (`present`) but the spec `version` predates it.
+    ///
+    /// Writing such a BOM silently leaves the field out, so validation flags it instead.
+    /// The errors are collected under a `spec_version` custom entry, so they never collide
+    /// with the field's own nested validation.
+    pub(crate) fn add_since(
+        &mut self,
+        field: &str,
+        present: bool,
+        since: SpecVersion,
+        version: SpecVersion,
+    ) -> &mut Self {
+        if present && version < since {
+            self.add_custom(
+                "spec_version",
+                format!("'{field}' requires spec version {since} or later"),
+            );
+        }
+        self
+    }
+
     /// Adds a custom validation error.
     ///
     /// A custom field is useful for properties that are not directly part of the Bom hierarchy, but
