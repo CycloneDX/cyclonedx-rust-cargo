@@ -223,6 +223,21 @@ fn downgrades_json_and_xml_authors_in_all_component_locations() {
 }
 
 #[test]
+fn legacy_tools_take_their_vendor_from_authors() {
+    for bom in structured_fixtures() {
+        for version in [SpecVersion::V1_3, SpecVersion::V1_4] {
+            let output = write_json(&bom, version);
+            assert_eq!(
+                output["metadata"]["tools"],
+                json!([{"vendor": LEGACY_AUTHOR, "name": "demo", "version": "1.0"}]),
+                "{version:?}"
+            );
+            validate_json_with_schema(&output, version).unwrap();
+        }
+    }
+}
+
+#[test]
 fn modern_versions_preserve_author_fields_independently() {
     for mut bom in structured_fixtures() {
         for legacy in [None, Some("Legacy".into()), Some("".into())] {

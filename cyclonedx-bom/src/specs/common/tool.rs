@@ -71,7 +71,12 @@ pub(crate) mod base {
             match other {
                 models::tool::Tools::List(tools) => Ok(Self::List(convert_vec(tools))),
                 #[versioned("1.3", "1.4")]
-                models::tool::Tools::Object { .. } => Ok(Self::List(vec![])),
+                models::tool::Tools::Object {
+                    services,
+                    components,
+                } => Ok(Self::List(convert_vec(models::tool::legacy_tools(
+                    services, components,
+                )))),
                 #[versioned("1.5", "1.6", "1.7")]
                 models::tool::Tools::Object {
                     services,

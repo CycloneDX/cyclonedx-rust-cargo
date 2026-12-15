@@ -54,6 +54,39 @@ impl OrganizationalContact {
     }
 }
 
+/// Joins contacts into the single `author` string of spec versions before 1.6.
+///
+/// Each contact becomes `name <email>`, or whichever of the two it has. Contacts with neither are
+/// skipped.
+pub(crate) fn legacy_author(contacts: &[OrganizationalContact]) -> Option<NormalizedString> {
+    let authors: Vec<String> = contacts
+        .iter()
+        .filter_map(|contact| {
+            let name = contact
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let email = contact
+                .email
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match (name, email) {
+                (Some(name), Some(email)) => Some(format!("{name} <{email}>")),
+                (Some(value), None) | (None, Some(value)) => Some(value.to_owned()),
+                (None, None) => None,
+            }
+        })
+        .collect();
+
+    if authors.is_empty() {
+        None
+    } else {
+        Some(NormalizedString::new(&authors.join(", ")))
+    }
+}
+
 impl Validate for OrganizationalContact {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
         ValidationContext::new()

@@ -355,3 +355,138 @@ fn service_data_flows() {
         );
     }
 }
+
+#[test]
+fn license_choice_with_both_license_and_expression_is_rejected() {
+    for version in [
+        SpecVersion::V1_3,
+        SpecVersion::V1_4,
+        SpecVersion::V1_5,
+        SpecVersion::V1_6,
+        SpecVersion::V1_7,
+    ] {
+        let input = wrap(
+            version,
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "library",
+                    "licenses": [{ "license": { "id": "MIT" }, "expression": "Apache-2.0" }]
+                }]
+            }),
+        );
+        assert!(
+            validate_json_with_schema(&input, version).is_err(),
+            "the schema should reject this for {version}"
+        );
+        assert!(
+            Bom::parse_json_value_with_version(input, version).is_err(),
+            "the license would be silently dropped for {version}"
+        );
+    }
+}
+
+fn vulnerability_affecting(versions: Value) -> Value {
+    json!({
+        "vulnerabilities": [{
+            "id": "CVE-2021-44228",
+            "affects": [{ "ref": "component-1", "versions": versions }]
+        }]
+    })
+}
+
+#[test]
+fn affected_versions_and_ranges() {
+    for version in V1_4_AND_LATER {
+        assert_round_trip(
+            version,
+            vulnerability_affecting(json!([
+                { "version": "2.14.1", "status": "affected" },
+                { "range": "vers:maven/>=2.0.0|<2.15.0", "status": "unaffected" }
+            ])),
+        );
+    }
+}
+
+#[test]
+fn affected_version_with_both_or_neither_version_and_range_is_rejected() {
+    for version in V1_4_AND_LATER {
+        for entry in [
+            json!({ "version": "2.14.1", "range": "vers:maven/<2.15.0" }),
+            json!({ "status": "affected" }),
+        ] {
+            let input = wrap(version, vulnerability_affecting(json!([entry])));
+            assert!(
+                validate_json_with_schema(&input, version).is_err(),
+                "the schema should reject {entry} for {version}"
+            );
+            assert!(
+                Bom::parse_json_value_with_version(input, version).is_err(),
+                "{entry} should be rejected for {version}"
+            );
+        }
+    }
+}
+
+#[test]
+fn rating_score_keeps_full_precision() {
+    for version in V1_4_AND_LATER {
+        assert_round_trip(
+            version,
+            json!({
+                "vulnerabilities": [{
+                    "id": "CVE-2021-44228",
+                    "ratings": [{ "score": 8.123456789, "method": "other" }, { "score": 9.8 }]
+                }]
+            }),
+        );
+    }
+}
+
+#[test]
+fn tools_object_is_written_as_a_legacy_list_before_1_5() {
+    let input = wrap(
+        SpecVersion::V1_5,
+        json!({
+            "metadata": {
+                "tools": {
+                    "components": [{
+                        "type": "application",
+                        "name": "cargo-cyclonedx",
+                        "version": "0.5.0",
+                        "supplier": { "name": "CycloneDX" },
+                        "hashes": [{ "alg": "SHA-256", "content": "08f9a6b5c2a1e5e4c3d2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0" }],
+                        "externalReferences": [{ "type": "website", "url": "https://cyclonedx.org" }]
+                    }],
+                    "services": [{ "name": "sbom-service", "version": "1", "provider": { "name": "Acme" } }]
+                }
+            }
+        }),
+    );
+    let bom = Bom::parse_json_value_with_version(input, SpecVersion::V1_5).unwrap();
+
+    for version in [SpecVersion::V1_3, SpecVersion::V1_4] {
+        let mut output = Vec::new();
+        bom.clone().output_as_json(&mut output, version).unwrap();
+        let output: Value = serde_json::from_slice(&output).unwrap();
+
+        let mut tool = json!({
+            "vendor": "CycloneDX",
+            "name": "cargo-cyclonedx",
+            "version": "0.5.0",
+            "hashes": [{ "alg": "SHA-256", "content": "08f9a6b5c2a1e5e4c3d2b1a0f9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b3a2f1e0" }]
+        });
+        let service_tool = json!({ "vendor": "Acme", "name": "sbom-service", "version": "1" });
+        if version == SpecVersion::V1_4 {
+            tool["externalReferences"] =
+                json!([{ "type": "website", "url": "https://cyclonedx.org" }]);
+        }
+        pretty_assertions::assert_eq!(
+            output["metadata"]["tools"],
+            json!([tool, service_tool]),
+            "{version}"
+        );
+        validate_json_with_schema(&output, version)
+            .unwrap_or_else(|e| panic!("output is not schema-valid for {version}: {e:?}"));
+    }
+}
