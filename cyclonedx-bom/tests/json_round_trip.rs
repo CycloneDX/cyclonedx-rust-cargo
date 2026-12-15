@@ -313,6 +313,132 @@ fn environment_variable_property_without_a_value() {
     }
 }
 
+fn workflow_with(inputs: Value, outputs: Value) -> Value {
+    json!({
+        "formulation": [{
+            "workflows": [{
+                "bom-ref": "workflow-1",
+                "uid": "workflow-1",
+                "taskTypes": ["build"],
+                "inputs": inputs,
+                "outputs": outputs
+            }]
+        }]
+    })
+}
+
+#[test]
+fn formulation_inputs_and_outputs() {
+    for version in V1_5_AND_LATER {
+        assert_round_trip(
+            version,
+            workflow_with(
+                json!([{ "resource": { "ref": "component-1" } }, { "parameters": [{ "name": "level" }] }]),
+                json!([{ "data": { "content": "done" } }]),
+            ),
+        );
+    }
+}
+
+#[test]
+fn formulation_input_or_output_with_several_one_of_arms_is_rejected() {
+    let resource = json!({ "ref": "component-1" });
+    let data = json!({ "content": "done" });
+    for version in V1_5_AND_LATER {
+        for (inputs, outputs) in [
+            (
+                json!([{ "resource": resource, "data": data }]),
+                json!([{ "data": data }]),
+            ),
+            (
+                json!([{ "data": data }]),
+                json!([{ "resource": resource, "data": data }]),
+            ),
+            (
+                json!([{ "properties": [{ "name": "only" }] }]),
+                json!([{ "data": data }]),
+            ),
+        ] {
+            let input = wrap(version, workflow_with(inputs, outputs));
+            assert!(
+                validate_json_with_schema(&input, version).is_err(),
+                "the schema should reject this for {version}"
+            );
+            assert!(
+                Bom::parse_json_value_with_version(input, version).is_err(),
+                "an arm would be silently dropped for {version}"
+            );
+        }
+    }
+}
+
+fn certificate_with(properties: Value) -> Value {
+    json!({
+        "components": [{
+            "type": "cryptographic-asset",
+            "name": "certificate",
+            "cryptoProperties": { "assetType": "certificate", "certificateProperties": properties }
+        }]
+    })
+}
+
+#[test]
+fn certificate_states_and_extensions() {
+    assert_round_trip(
+        SpecVersion::V1_7,
+        certificate_with(json!({
+            "certificateState": [{ "state": "active" }, { "name": "parked", "description": "kept aside" }],
+            "certificateExtensions": [
+                { "commonExtensionName": "keyUsage", "commonExtensionValue": "digitalSignature" },
+                { "customExtensionName": "1.2.3.4", "customExtensionValue": "x" }
+            ]
+        })),
+    );
+}
+
+#[test]
+fn certificate_state_or_extension_mixing_one_of_arms_is_rejected() {
+    for properties in [
+        json!({ "certificateState": [{ "state": "active", "name": "parked" }] }),
+        json!({ "certificateExtensions": [{
+            "commonExtensionName": "keyUsage",
+            "commonExtensionValue": "digitalSignature",
+            "customExtensionName": "1.2.3.4"
+        }] }),
+    ] {
+        let input = wrap(SpecVersion::V1_7, certificate_with(properties.clone()));
+        assert!(
+            validate_json_with_schema(&input, SpecVersion::V1_7).is_err(),
+            "the schema should reject {properties}"
+        );
+        assert!(
+            Bom::parse_json_value_with_version(input, SpecVersion::V1_7).is_err(),
+            "{properties} should be rejected"
+        );
+    }
+}
+
+#[test]
+fn deprecated_single_identity_object_is_written_as_a_list() {
+    let identity = json!({ "field": "purl", "confidence": 1.0 });
+    for version in [SpecVersion::V1_6, SpecVersion::V1_7] {
+        let component = |identity: Value| {
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "library",
+                    "evidence": { "identity": identity }
+                }]
+            })
+        };
+        assert_rewrite(
+            version,
+            component(identity.clone()),
+            component(json!([identity.clone()])),
+        );
+    }
+}
+
 #[test]
 fn evidence_callstack_without_frames() {
     let component = |callstack: Value| {
