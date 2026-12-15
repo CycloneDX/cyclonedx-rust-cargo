@@ -1103,4 +1103,73 @@ mod test {
             Err("UrnUuid does not match regular expression".into()),
         );
     }
+
+    fn nested_xml(levels: usize, open: &str, close: &str, list: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.5" version="1"><{list}>{}{}</{list}></bom>"#,
+            open.repeat(levels),
+            close.repeat(levels),
+        )
+    }
+
+    fn nested_components(levels: usize) -> String {
+        nested_xml(
+            levels,
+            r#"<component type="library"><name>a</name><components>"#,
+            "</components></component>",
+            "components",
+        )
+    }
+
+    fn nested_services(levels: usize) -> String {
+        nested_xml(
+            levels,
+            "<service><name>a</name><services>",
+            "</services></service>",
+            "services",
+        )
+    }
+
+    fn parse_xml_1_5(xml: &str) -> Result<Bom, crate::errors::XmlReadError> {
+        Bom::parse_from_xml_with_version(xml.as_bytes(), SpecVersion::V1_5)
+    }
+
+    #[test]
+    fn it_should_read_xml_nested_up_to_the_depth_limit() {
+        use crate::xml::MAX_NESTING_DEPTH;
+
+        assert!(parse_xml_1_5(&nested_components(MAX_NESTING_DEPTH)).is_ok());
+        assert!(parse_xml_1_5(&nested_services(MAX_NESTING_DEPTH)).is_ok());
+    }
+
+    #[test]
+    fn it_should_reject_xml_nested_beyond_the_depth_limit() {
+        use crate::{errors::XmlReadError, xml::MAX_NESTING_DEPTH};
+
+        for xml in [
+            nested_components(MAX_NESTING_DEPTH + 1),
+            nested_services(MAX_NESTING_DEPTH + 1),
+            // Deep enough to overflow the stack if the limit were missing.
+            nested_components(100_000),
+            nested_services(100_000),
+        ] {
+            assert!(matches!(
+                parse_xml_1_5(&xml),
+                Err(XmlReadError::NestingTooDeep { max_depth, .. }) if max_depth == MAX_NESTING_DEPTH
+            ));
+        }
+
+        // The depth count is released after an error, so the next document still parses.
+        assert!(parse_xml_1_5(&nested_components(MAX_NESTING_DEPTH)).is_ok());
+    }
+
+    #[test]
+    fn it_should_skip_deeply_nested_unknown_xml_elements() {
+        let xml = format!(
+            r#"<?xml version="1.0"?><bom xmlns="http://cyclonedx.org/schema/bom/1.5" version="1">{}{}</bom>"#,
+            "<unknown>".repeat(5_000),
+            "</unknown>".repeat(5_000),
+        );
+        assert!(parse_xml_1_5(&xml).is_ok());
+    }
 }
