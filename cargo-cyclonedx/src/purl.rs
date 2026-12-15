@@ -5,16 +5,21 @@ use cyclonedx_bom::{external_models::uri::validate_purl, prelude::Purl as CdxPur
 use pathdiff::diff_utf8_paths;
 use purl::{PackageError, PackageType, PurlBuilder};
 
+pub type Qualifier = (&'static str, String);
+
 pub fn get_purl(
     package: &Package,
     root_package: &Package,
     workspace_root: &Utf8Path,
     subpath: Option<&Utf8Path>,
+    qualifier: Option<Qualifier>,
 ) -> Result<CdxPurl, PackageError> {
     let mut builder = PurlBuilder::new(PackageType::Cargo, &package.name.to_string())
         .with_version(package.version.to_string());
 
-    if let Some(source) = &package.source {
+    if let Some((key, url)) = qualifier {
+        builder = builder.with_qualifier(key, url)?;
+    } else if let Some(source) = &package.source {
         if !source.is_crates_io() {
             match source.repr.split_once('+') {
                 // qualifier names are taken from the spec, which defines these two for all PURL types:
@@ -81,7 +86,8 @@ fn source_to_vcs_url(source: &cargo_metadata::Source) -> String {
     let url = &source.repr;
     // Find where query parameters start (if any) and where the commit hash fragment starts
     let query_start = url.find('?');
-    let fragment_start = url.find('#');
+    // Cargo can emit an unescaped '#' in a branch or tag name.
+    let fragment_start = url.rfind('#');
     match (query_start, fragment_start) {
         // Has both query params and commit hash: strip query, keep commit as @
         (Some(q), Some(f)) => {
@@ -145,6 +151,7 @@ mod tests {
             &crates_io_package,
             Utf8Path::new("/foo/bar"),
             None,
+            None,
         )
         .unwrap();
         // Validate that data roundtripped correctly
@@ -159,7 +166,14 @@ mod tests {
     #[test]
     fn git_purl() {
         let git_package: Package = serde_json::from_str(GIT_PACKAGE_JSON).unwrap();
-        let purl = get_purl(&git_package, &git_package, Utf8Path::new("/foo/bar"), None).unwrap();
+        let purl = get_purl(
+            &git_package,
+            &git_package,
+            Utf8Path::new("/foo/bar"),
+            None,
+            None,
+        )
+        .unwrap();
         // Validate that data roundtripped correctly
         let parsed_purl = Purl::from_str(purl.as_ref()).unwrap();
         assert_eq!(parsed_purl.name(), "auditable-extract");
@@ -175,7 +189,14 @@ mod tests {
     #[test]
     fn git_purl_with_branch() {
         let git_package: Package = serde_json::from_str(GIT_PACKAGE_WITH_BRANCH_JSON).unwrap();
-        let purl = get_purl(&git_package, &git_package, Utf8Path::new("/foo/bar"), None).unwrap();
+        let purl = get_purl(
+            &git_package,
+            &git_package,
+            Utf8Path::new("/foo/bar"),
+            None,
+            None,
+        )
+        .unwrap();
         // Validate that data roundtripped correctly
         let parsed_purl = Purl::from_str(purl.as_ref()).unwrap();
         assert_eq!(parsed_purl.name(), "rav1d");
@@ -199,12 +220,24 @@ mod tests {
     }
 
     #[test]
+    fn git_branch_with_hash() {
+        let source = cargo_metadata::Source {
+            repr: "git+https://example.org/repo?branch=topic#123#abc123".into(),
+        };
+        assert_eq!(
+            source_to_vcs_url(&source),
+            "git+https://example.org/repo@abc123"
+        );
+    }
+
+    #[test]
     fn toplevel_package_purl() {
         let root_package: Package = serde_json::from_str(ROOT_PACKAGE_JSON).unwrap();
         let purl = get_purl(
             &root_package,
             &root_package,
             Utf8Path::new("/home/shnatsel/Code/cargo-cyclonedx/"),
+            None,
             None,
         )
         .unwrap();
@@ -229,6 +262,7 @@ mod tests {
             &root_package,
             Utf8Path::new("/home/shnatsel/Code/cargo-cyclonedx/"),
             Some("src/кириллица/lib.rs".into()),
+            None,
         )
         .unwrap();
         // Validate that data roundtripped correctly
@@ -253,6 +287,7 @@ mod tests {
             &root_package,
             Utf8Path::new("/home/shnatsel/Code/cargo-cyclonedx/"),
             None,
+            None,
         )
         .unwrap();
         // Validate that data roundtripped correctly
@@ -276,6 +311,7 @@ mod tests {
             &workspace_package,
             &root_package,
             Utf8Path::new("/foo/bar/"),
+            None,
             None,
         )
         .unwrap();
