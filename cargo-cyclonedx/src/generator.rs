@@ -905,15 +905,29 @@ impl GeneratedSbom {
                 Self::write_to_file(self.bom, &path, &self.sbom_config)
             }
             pattern @ (Describe::Binaries | Describe::AllCargoTargets) => {
+                let mut written = 0usize;
                 for (sbom, target_kind) in
                     Self::per_artifact_sboms(&self.bom, &self.target_kinds, pattern)
                 {
+                    written += 1;
                     let meta = sbom.metadata.as_ref().unwrap();
                     let name = meta.component.as_ref().unwrap().name.as_ref();
                     let path = self
                         .manifest_path
                         .with_file_name(self.filename(Some(name), &target_kind));
                     Self::write_to_file(sbom, &path, &self.sbom_config)?;
+                }
+                if written == 0 {
+                    let wanted = match pattern {
+                        Describe::Binaries => "binary or cdylib target",
+                        _ => "cargo target",
+                    };
+                    log::warn!(
+                        "no SBOM was written for {}: the package has no {}; \
+                         use the default --describe=crate to describe the package itself",
+                        self.package_name,
+                        wanted
+                    );
                 }
                 Ok(())
             }
