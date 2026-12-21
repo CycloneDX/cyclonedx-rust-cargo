@@ -97,11 +97,6 @@ impl Validate for Service {
             .add_field_option("group", self.group.as_ref(), validate_normalized_string)
             .add_field("name", &self.name, validate_normalized_string)
             .add_field_option("version", self.version.as_ref(), validate_normalized_string)
-            .add_field_option(
-                "description",
-                self.description.as_ref(),
-                validate_normalized_string,
-            )
             .add_list_option("endpoints", self.endpoints.as_ref(), validate_url)
             .add_struct_option("data", self.data.as_ref(), version)
             .add_struct_option("licenses", self.licenses.as_ref(), version)
@@ -368,10 +363,6 @@ mod test {
                             ),
                             validation::field(
                                 "version",
-                                "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"
-                            ),
-                            validation::field(
-                                "description",
                                 "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"
                             ),
                             validation::list(

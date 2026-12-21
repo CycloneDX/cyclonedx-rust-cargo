@@ -65,7 +65,7 @@ impl Validate for ExternalReference {
             .add_field(
                 "external_reference_type",
                 &self.external_reference_type,
-                validate_external_reference_type,
+                |reference_type| validate_external_reference_type_version(reference_type, version),
             )
             .add_field("url", &self.url, |uri| validate_reference_uri(uri, version))
             .add_list("hashes", &self.hashes, |hash| {
@@ -97,6 +97,21 @@ pub fn validate_external_reference_type(
         ExternalReferenceType::UnknownExternalReferenceType(_)
     ) {
         return Err("Unknown external reference type".into());
+    }
+    Ok(())
+}
+
+fn validate_external_reference_type_version(
+    reference_type: &ExternalReferenceType,
+    version: SpecVersion,
+) -> Result<(), ValidationError> {
+    validate_external_reference_type(reference_type)?;
+    let added_in = reference_type.added_in();
+    if version < added_in {
+        return Err(format!(
+            "External reference type '{reference_type}' requires spec version {added_in} or later"
+        )
+        .into());
     }
     Ok(())
 }
@@ -164,6 +179,44 @@ pub enum ExternalReferenceType {
 }
 
 impl ExternalReferenceType {
+    /// The first spec version whose schema lists this type
+    fn added_in(&self) -> SpecVersion {
+        match self {
+            Self::ReleaseNotes => SpecVersion::V1_4,
+            Self::DistributionIntake
+            | Self::SecurityContact
+            | Self::ModelCard
+            | Self::Log
+            | Self::Configuration
+            | Self::Evidence
+            | Self::Formulation
+            | Self::Attestation
+            | Self::ThreatModel
+            | Self::AdversaryModel
+            | Self::RiskAssessment
+            | Self::VulnerabilityAssertion
+            | Self::ExploitabilityStatement
+            | Self::PentestReport
+            | Self::StaticAnalysisReport
+            | Self::DynamicAnalysisReport
+            | Self::RuntimeAnalysisReport
+            | Self::ComponentAnalysisReport
+            | Self::MaturityReport
+            | Self::CertificationReport
+            | Self::CodifiedInfrastructure
+            | Self::QualityMetrics
+            | Self::Poam => SpecVersion::V1_5,
+            Self::ElectronicSignature
+            | Self::DigitalSignature
+            | Self::Rfc9116
+            | Self::SourceDistribution => SpecVersion::V1_6,
+            Self::Patent | Self::PatentFamily | Self::PatentAssertion | Self::Citation => {
+                SpecVersion::V1_7
+            }
+            _ => SpecVersion::V1_3,
+        }
+    }
+
     pub fn new_unchecked<A: AsRef<str>>(value: A) -> Self {
         match value.as_ref() {
             "vcs" => Self::Vcs,
@@ -447,5 +500,26 @@ mod test {
                 ]
             )
         );
+    }
+
+    #[test]
+    fn it_should_gate_external_reference_types_by_version() {
+        let gate = |name: &str, version| {
+            validate_external_reference_type_version(
+                &ExternalReferenceType::new_unchecked(name),
+                version,
+            )
+            .is_ok()
+        };
+        assert!(gate("website", SpecVersion::V1_3));
+        assert!(!gate("release-notes", SpecVersion::V1_3));
+        assert!(gate("release-notes", SpecVersion::V1_4));
+        assert!(!gate("model-card", SpecVersion::V1_4));
+        assert!(gate("model-card", SpecVersion::V1_5));
+        assert!(!gate("rfc-9116", SpecVersion::V1_5));
+        assert!(gate("rfc-9116", SpecVersion::V1_6));
+        assert!(!gate("patent", SpecVersion::V1_6));
+        assert!(gate("patent", SpecVersion::V1_7));
+        assert!(!gate("bogus", SpecVersion::V1_7));
     }
 }
