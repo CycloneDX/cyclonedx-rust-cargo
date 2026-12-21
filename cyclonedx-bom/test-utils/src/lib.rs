@@ -74,6 +74,10 @@ pub fn validate_json_with_schema(
     let jsf_schema = include_str!("../schema/jsf-0.82.schema.json");
     let jsf_schema: serde_json::Value =
         serde_json::from_str(jsf_schema).expect("Failed to load jsf-0.82.schema.json");
+    let cryptography_defs_schema = include_str!("../schema/cryptography-defs.schema.json");
+    let cryptography_defs_schema: serde_json::Value =
+        serde_json::from_str(cryptography_defs_schema)
+            .expect("Failed to load cryptography-defs.schema.json");
 
     let schema = match version {
         SpecVersion::V1_3 => include_str!("../schema/bom-1.3.schema.json"),
@@ -95,6 +99,10 @@ pub fn validate_json_with_schema(
         .with_document(
             "http://cyclonedx.org/schema/jsf-0.82.schema.json".to_string(),
             jsf_schema,
+        )
+        .with_document(
+            "http://cyclonedx.org/schema/cryptography-defs.schema.json".to_string(),
+            cryptography_defs_schema,
         )
         .with_format("idn-email", with_idn_email)
         .compile(&schema)
@@ -156,5 +164,35 @@ mod test {
  }"#;
         let json = serde_json::from_str(input).expect("Failed to parse JSON");
         assert!(validate_json_with_schema(&json, SpecVersion::V1_3).is_ok());
+    }
+
+    #[test]
+    fn it_should_check_1_7_cryptography_definitions() {
+        let bom = |family: &str, curve: &str| {
+            serde_json::json!({
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.7",
+                "version": 1,
+                "components": [{
+                    "type": "cryptographic-asset",
+                    "name": "ECDSA",
+                    "cryptoProperties": {
+                        "assetType": "algorithm",
+                        "algorithmProperties": {
+                            "primitive": "signature",
+                            "algorithmFamily": family,
+                            "ellipticCurve": curve
+                        }
+                    }
+                }]
+            })
+        };
+        assert!(
+            validate_json_with_schema(&bom("ECDSA", "secg/secp256r1"), SpecVersion::V1_7).is_ok()
+        );
+        assert!(
+            validate_json_with_schema(&bom("bogus", "secg/secp256r1"), SpecVersion::V1_7).is_err()
+        );
+        assert!(validate_json_with_schema(&bom("ECDSA", "bogus"), SpecVersion::V1_7).is_err());
     }
 }

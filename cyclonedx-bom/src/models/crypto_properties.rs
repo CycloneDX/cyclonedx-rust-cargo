@@ -218,8 +218,38 @@ impl Validate for AlgorithmProperties {
                 self.nist_quantum_security_level,
                 validate_nist_quantum_security_level,
             )
+            .add_field_option(
+                "algorithm_family",
+                self.algorithm_family.as_ref(),
+                validate_algorithm_family,
+            )
+            .add_field_option(
+                "elliptic_curve",
+                self.elliptic_curve.as_ref(),
+                validate_elliptic_curve,
+            )
             .into()
     }
+}
+
+fn validate_algorithm_family(family: &String) -> Result<(), ValidationError> {
+    if !super::cryptography_defs::is_algorithm_family(family) {
+        return Err(format!(
+            "Algorithm family '{family}' is not in the CycloneDX cryptography registry"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn validate_elliptic_curve(curve: &String) -> Result<(), ValidationError> {
+    if !super::cryptography_defs::is_elliptic_curve(curve) {
+        return Err(format!(
+            "Elliptic curve '{curve}' is not in the CycloneDX cryptography registry"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn validate_nist_quantum_security_level(level: u32) -> Result<(), ValidationError> {
@@ -877,5 +907,23 @@ mod test {
         };
         assert!(!algorithm.has_error("primitive"));
         assert!(!result.has_error("protocol_properties"));
+    }
+
+    #[test]
+    fn it_should_check_algorithm_family_and_curve_against_the_registry() {
+        let properties = |family: &str, curve: &str| AlgorithmProperties {
+            algorithm_family: Some(family.to_string()),
+            elliptic_curve: Some(curve.to_string()),
+            ..Default::default()
+        };
+        assert!(properties("ECDSA", "secg/secp256r1")
+            .validate_version(SpecVersion::V1_7)
+            .passed());
+        assert!(!properties("bogus", "secg/secp256r1")
+            .validate_version(SpecVersion::V1_7)
+            .passed());
+        assert!(!properties("ECDSA", "bogus")
+            .validate_version(SpecVersion::V1_7)
+            .passed());
     }
 }

@@ -320,6 +320,61 @@ impl Default for Bom {
 impl Validate for Bom {
     fn validate_version(&self, version: SpecVersion) -> ValidationResult {
         let mut context = ValidationContext::new();
+        context
+            .add_since(
+                "vulnerabilities",
+                self.vulnerabilities.is_some(),
+                SpecVersion::V1_4,
+                version,
+            )
+            .add_since(
+                "signature",
+                self.signature.is_some(),
+                SpecVersion::V1_4,
+                version,
+            )
+            .add_since(
+                "annotations",
+                self.annotations.is_some(),
+                SpecVersion::V1_5,
+                version,
+            )
+            .add_since(
+                "formulation",
+                self.formulation.is_some(),
+                SpecVersion::V1_5,
+                version,
+            )
+            .add_since(
+                "properties",
+                self.properties.is_some(),
+                SpecVersion::V1_5,
+                version,
+            )
+            .add_since(
+                "declarations",
+                self.declarations.is_some(),
+                SpecVersion::V1_6,
+                version,
+            )
+            .add_since(
+                "definitions",
+                self.definitions.is_some(),
+                SpecVersion::V1_6,
+                version,
+            )
+            .add_since(
+                "citations",
+                self.citations.is_some(),
+                SpecVersion::V1_7,
+                version,
+            );
+        if self.version == 0 && version >= SpecVersion::V1_5 {
+            context.add_custom(
+                "version",
+                "BOM version must be at least 1 from spec version 1.5",
+            );
+        }
         context.add_field_option(
             "serial_number",
             self.serial_number.as_ref(),
@@ -938,6 +993,13 @@ mod test {
         assert_eq!(
             actual,
             vec![
+                validation::custom(
+                    "spec_version",
+                    [
+                        "'vulnerabilities' requires spec version 1.4 or later",
+                        "'properties' requires spec version 1.5 or later",
+                    ]
+                ),
                 validation::field("serial_number", "UrnUuid does not match regular expression"),
                 validation::r#struct(
                     "metadata",
