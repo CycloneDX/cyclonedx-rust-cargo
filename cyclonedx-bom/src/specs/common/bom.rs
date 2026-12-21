@@ -900,6 +900,33 @@ pub(crate) mod base {
             insta::assert_snapshot!(xml_output);
         }
 
+        /// Panics with the JSON pointer of the first `null` found in `value`.
+        fn assert_no_null(value: &serde_json::Value, pointer: &str) {
+            match value {
+                serde_json::Value::Null => panic!("unexpected null at {pointer:?}"),
+                serde_json::Value::Array(items) => {
+                    for (index, item) in items.iter().enumerate() {
+                        assert_no_null(item, &format!("{pointer}/{index}"));
+                    }
+                }
+                serde_json::Value::Object(map) => {
+                    for (key, item) in map {
+                        let key = key.replace('~', "~0").replace('/', "~1");
+                        assert_no_null(item, &format!("{pointer}/{key}"));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        #[test]
+        fn it_should_not_serialize_null_to_json() {
+            for bom in [minimal_bom_example(), full_bom_example()] {
+                let json = serde_json::to_value(bom).expect("Failed to serialize to JSON");
+                assert_no_null(&json, "");
+            }
+        }
+
         #[test]
         fn it_can_convert_to_the_internal_model() {
             let spec = full_bom_example();
