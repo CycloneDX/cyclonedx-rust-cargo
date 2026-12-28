@@ -123,7 +123,7 @@ fn resolve_config(args: &Args) -> Result<SbomConfig> {
     let cli_config = args.as_config()?;
     // CLI options take precedence over environment variables:
     // https://doc.rust-lang.org/cargo/reference/config.html#command-line-overrides
-    let mut merged = cli_config.merge(&env_config);
+    let mut merged = env_config.merge(&cli_config);
     // If the target is not specified on the CLI or via an env var,
     // default to the host platform. This is resolved here only once
     // because calls to rustc can be expensive (hundreds of milliseconds)
