@@ -127,6 +127,9 @@ pub enum XmlReadError {
         expected_namespace: String,
         actual_namespace: Option<String>,
     },
+
+    #[error("Element {element} is nested more than {max_depth} levels deep")]
+    NestingTooDeep { element: String, max_depth: usize },
 }
 
 impl XmlReadError {
