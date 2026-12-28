@@ -1,6 +1,6 @@
 use crate::config::Describe;
 use std::cmp::min;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 /*
  * This file is part of CycloneDX Rust Cargo.
  *
@@ -23,7 +23,7 @@ use crate::config::PlatformSuffix;
 use crate::config::SbomConfig;
 use crate::config::{IncludedDependencies, ParseMode};
 use crate::format::Format;
-use crate::purl::get_purl;
+use crate::purl::{get_purl, Qualifier};
 
 use cargo_metadata;
 use cargo_metadata::DependencyKind;
@@ -36,7 +36,7 @@ use cargo_metadata::TargetKind;
 
 use cargo_lock::package::Checksum;
 use cargo_lock::Lockfile;
-use cargo_metadata::camino::Utf8PathBuf;
+use cargo_metadata::camino::{Utf8Path, Utf8PathBuf};
 use cyclonedx_bom::external_models::normalized_string::NormalizedString;
 use cyclonedx_bom::external_models::spdx::SpdxExpression;
 use cyclonedx_bom::external_models::uri::Uri;
@@ -72,6 +72,7 @@ use validator::ValidateEmail;
 
 // Maps from PackageId to Package for efficiency - faster lookups than in a Vec
 type PackageMap = BTreeMap<PackageId, Package>;
+type PackageRefs = HashMap<PackageId, (String, Option<Qualifier>)>;
 type ResolveMap = BTreeMap<PackageId, Node>;
 type DependencyKindMap = BTreeMap<PackageId, DependencyKind>;
 
@@ -107,6 +108,8 @@ pub struct SbomGenerator {
     config: SbomConfig,
     workspace_root: Utf8PathBuf,
     crate_hashes: HashMap<cargo_metadata::PackageId, Checksum>,
+    package_refs: PackageRefs,
+    source_date_epoch: Option<String>,
 }
 
 /// Contains a map from `bom_ref` of a subcomponent to the kinds of Cargo targets it has,
@@ -155,10 +158,21 @@ impl SbomGenerator {
                 ),
             }
 
+            // TODO: make it part of SBOM config instead in the next semver break
+            // due to https://github.com/PyO3/maturin/issues/3091
+            let source_date_epoch = std::env::var("SOURCE_DATE_EPOCH").ok();
             let generator = SbomGenerator {
                 config: config.clone(),
                 workspace_root: meta.workspace_root.to_owned(),
                 crate_hashes,
+                package_refs: assign_package_refs(
+                    member,
+                    &dependencies,
+                    &pruned_resolve,
+                    &meta.workspace_root,
+                    source_date_epoch.is_some(),
+                ),
+                source_date_epoch,
             };
             let (bom, target_kinds) =
                 generator.create_bom(member, &dependencies, &pruned_resolve, &dep_kinds)?;
@@ -185,21 +199,24 @@ impl SbomGenerator {
         dep_kinds: &DependencyKindMap,
     ) -> Result<(Bom, TargetKinds), GeneratorError> {
         let mut bom = Bom::default();
+        let reproducible = self.source_date_epoch.is_some();
 
         // If we're in reproducible build mode, do not include the random serial number
-        // TODO: make it part of SBOM config instead in the next semver break
-        // due to https://github.com/PyO3/maturin/issues/3091
-        if let Ok(_) = std::env::var("SOURCE_DATE_EPOCH") {
+        if reproducible {
             bom.serial_number = None;
         }
 
         let root_package = &packages[package];
 
-        let components: Vec<_> = packages
+        let mut components: Vec<_> = packages
             .values()
             .filter(|p| &p.id != package)
             .map(|component| self.create_component(component, root_package, dep_kinds))
             .collect();
+        if reproducible {
+            // Cargo's package IDs can sort differently when a checkout moves.
+            components.sort_unstable_by(|a, b| a.bom_ref.cmp(&b.bom_ref));
+        }
 
         bom.components = Some(Components(components));
 
@@ -207,7 +224,11 @@ impl SbomGenerator {
 
         bom.metadata = Some(metadata);
 
-        bom.dependencies = Some(create_dependencies(resolve));
+        bom.dependencies = Some(create_dependencies(
+            resolve,
+            &self.package_refs,
+            reproducible,
+        ));
 
         Ok((bom, target_kinds))
     }
@@ -221,22 +242,17 @@ impl SbomGenerator {
         let name = package.name.to_owned().trim().to_string();
         let version = package.version.to_string();
 
-        let purl = match get_purl(package, root_package, &self.workspace_root, None) {
-            Ok(purl) => Some(purl),
-            Err(e) => {
-                log::warn!("Package {} has an invalid Purl: {} ", package.name, e);
-                None
-            }
-        };
+        let (bom_ref, qualifier) = self.package_refs[&package.id].clone();
+        let mut component = Component::new(Classification::Library, &name, &version, Some(bom_ref));
 
-        let mut component = Component::new(
-            Classification::Library,
-            &name,
-            &version,
-            Some(package.id.to_string()),
-        );
-
-        component.purl = purl;
+        component.purl =
+            match get_purl(package, root_package, &self.workspace_root, None, qualifier) {
+                Ok(purl) => Some(purl),
+                Err(e) => {
+                    log::warn!("Package {} has an invalid Purl: {} ", package.name, e);
+                    None
+                }
+            };
         component.scope = match dep_kinds
             .get(&package.id)
             .unwrap_or(&DependencyKind::Normal)
@@ -321,8 +337,14 @@ impl SbomGenerator {
                 .parent()
                 .expect("manifest_path in `cargo metadata` output is not a file!");
             if let Ok(relative_path) = tgt.src_path.strip_prefix(package_dir) {
-                subcomponent.purl =
-                    get_purl(package, package, &self.workspace_root, Some(relative_path)).ok();
+                subcomponent.purl = get_purl(
+                    package,
+                    package,
+                    &self.workspace_root,
+                    Some(relative_path),
+                    self.package_refs[&package.id].1.clone(),
+                )
+                .ok();
             } else {
                 log::warn!(
                     "Source path \"{}\" is not a subpath of workspace root \"{}\"",
@@ -525,12 +547,9 @@ impl SbomGenerator {
         // If we're in reproducible build mode, use a fixed timestam provided by the environment.
         // This is needed for Linux distributions: https://github.com/CycloneDX/cyclonedx-rust-cargo/issues/850
         // Specification: https://reproducible-builds.org/docs/source-date-epoch/
-        //
-        // TODO: make it part of SBOM config instead in the next semver break
-        // due to https://github.com/PyO3/maturin/issues/3091
-        if let Ok(timestamp) = std::env::var("SOURCE_DATE_EPOCH") {
+        if let Some(timestamp) = self.source_date_epoch.as_deref() {
             let timestamp =
-                i64::from_str_radix(&timestamp, 10).expect("Invalid reproducible build timestamp");
+                i64::from_str_radix(timestamp, 10).expect("Invalid reproducible build timestamp");
             let datetime = time::OffsetDateTime::from_unix_timestamp(timestamp).unwrap();
             let time_str = datetime
                 .format(&time::format_description::well_known::Iso8601::DEFAULT)
@@ -746,16 +765,152 @@ pub enum GeneratorError {
     AuthorParseError(String),
 }
 
+/// In reproducible builds, omit local paths from the BOM reference and redact
+/// PURL qualifiers that would contain an absolute path.
+fn redact_local_source(
+    package: &Package,
+    workspace_root: &Utf8Path,
+    reproducible: bool,
+) -> (String, Option<Qualifier>) {
+    const LOCAL_SOURCE_URL: &str = "file:///local";
+
+    if !reproducible {
+        return (package.id.to_string(), None);
+    }
+    let Some(source) = &package.source else {
+        // Inside the workspace, get_purl uses a relative path. Outside it,
+        // keep a download_url so the PURL doesn't imply a crates.io source.
+        let qualifier = (!package.manifest_path.starts_with(workspace_root))
+            .then(|| ("download_url", LOCAL_SOURCE_URL.to_owned()));
+        return (
+            format!("path:{}@{}", package.name, package.version),
+            qualifier,
+        );
+    };
+    let Some((kind, url)) = source.repr.split_once('+') else {
+        return (package.id.to_string(), None);
+    };
+    if !url.starts_with("file:") {
+        return (package.id.to_string(), None);
+    }
+
+    let mut reference = format!("{kind}:{}@{}", package.name, package.version);
+    let qualifier = match kind {
+        "git" => {
+            let mut vcs_url = format!("git+{LOCAL_SOURCE_URL}");
+            // Cargo can emit an unescaped '#' in a branch or tag name.
+            if let Some((_, commit)) = url.rsplit_once('#') {
+                reference.push('#');
+                reference.push_str(commit);
+                vcs_url.push('@');
+                vcs_url.push_str(commit);
+            }
+            ("vcs_url", vcs_url)
+        }
+        "registry" | "sparse" | "local-registry" => ("repository_url", LOCAL_SOURCE_URL.to_owned()),
+        "directory" => ("download_url", LOCAL_SOURCE_URL.to_owned()),
+        _ => {
+            debug_assert!(false, "unexpected Cargo file source kind: {kind}");
+            log::warn!("Unknown Cargo file source kind {kind:?}, using a redacted download_url");
+            ("download_url", LOCAL_SOURCE_URL.to_owned())
+        }
+    };
+    (reference, Some(qualifier))
+}
+
+/// Keep `bom-ref` values unique within an SBOM when redacting local source paths
+/// by appending a unique running number.
+///
+/// Cargo can resolve the same crate at the same commit from two local Git
+/// repositories. Once the paths are gone, each dependency edge still needs
+/// to identify which copy it refers to.
+fn assign_package_refs(
+    root: &PackageId,
+    packages: &PackageMap,
+    resolve: &ResolveMap,
+    workspace_root: &Utf8Path,
+    reproducible: bool,
+) -> PackageRefs {
+    let mut refs: PackageRefs = packages
+        .iter()
+        .map(|(id, package)| {
+            (
+                id.clone(),
+                redact_local_source(package, workspace_root, reproducible),
+            )
+        })
+        .collect();
+
+    // HashMap iteration order doesn't matter here. We only check for collisions.
+    let mut unique = HashSet::new();
+    if !reproducible || refs.values().all(|(reference, _)| unique.insert(reference)) {
+        return refs;
+    }
+
+    // Cargo normalizes '-' to '_' in dependency names. When names collide,
+    // distinguish build, runtime and target-specific edges before comparing paths.
+    fn edge_kinds(dep: &NodeDep) -> impl Ord + '_ {
+        let mut kinds: Vec<_> = dep
+            .dep_kinds
+            .iter()
+            .map(|info| (PrivateDepKind::from(&info.kind), &info.target))
+            .collect();
+        kinds.sort_unstable();
+        kinds
+    }
+
+    // Sort each node's dependencies before queuing them so Cargo's input order
+    // can't affect the suffixes. Only the final tie-breaker (the Cargo ID)
+    // can depend on the absolute path of a local source.
+    let mut queue = VecDeque::from([root]);
+    let mut visited = HashSet::new();
+    let mut counts = HashMap::new();
+    while let Some(id) = queue.pop_front() {
+        if !visited.insert(id) {
+            continue;
+        }
+        let reference = &refs[id].0;
+        let count = counts.entry(reference.clone()).or_insert(0);
+        *count += 1;
+        if *count > 1 {
+            refs.get_mut(id).unwrap().0 = format!("{reference}:{count}");
+        }
+
+        let mut deps: Vec<_> = resolve[id].deps.iter().collect();
+        deps.sort_unstable_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then_with(|| refs[&a.pkg].0.cmp(&refs[&b.pkg].0))
+                .then_with(|| edge_kinds(a).cmp(&edge_kinds(b)))
+                .then_with(|| a.pkg.cmp(&b.pkg))
+        });
+        queue.extend(deps.into_iter().map(|dep| &dep.pkg));
+    }
+    refs
+}
+
 /// Generates the `Dependencies` field in the final SBOM
-fn create_dependencies(resolve: &ResolveMap) -> Dependencies {
-    let deps = resolve
+fn create_dependencies(
+    resolve: &ResolveMap,
+    package_refs: &PackageRefs,
+    reproducible: bool,
+) -> Dependencies {
+    let bom_ref = |id: &PackageId| package_refs[id].0.clone();
+    let mut deps: Vec<_> = resolve
         .values()
         .map(|node| Dependency {
-            dependency_ref: node.id.to_string(),
-            dependencies: node.dependencies.iter().map(|d| d.to_string()).collect(),
+            dependency_ref: bom_ref(&node.id),
+            dependencies: node.dependencies.iter().map(bom_ref).collect(),
             provides: Vec::new(),
         })
         .collect();
+    if reproducible {
+        // Sort by SBOM reference so absolute paths cannot affect the order.
+        deps.sort_unstable_by(|a, b| a.dependency_ref.cmp(&b.dependency_ref));
+        for dep in &mut deps {
+            dep.dependencies.sort_unstable();
+        }
+    }
     Dependencies(deps)
 }
 
@@ -1143,6 +1298,103 @@ impl From<std::io::Error> for SbomWriterError {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn redact_explicit_file_urls_in_reproducible_builds() {
+        let mut pkg: Package =
+            serde_json::from_str(include_str!("../tests/fixtures/git_package.json")).unwrap();
+        let mut redact = |source: &str| {
+            pkg.source.as_mut().unwrap().repr = source.into();
+            redact_local_source(&pkg, "/workspace".as_ref(), true)
+        };
+
+        for (kind, key) in [
+            ("directory", "download_url"),
+            ("local-registry", "repository_url"),
+            ("registry", "repository_url"),
+        ] {
+            let (reference, qualifier) = redact(&format!("{kind}+file:///vendor"));
+            assert_eq!(reference, format!("{kind}:auditable-extract@0.3.2"));
+            assert_eq!(qualifier, Some((key, "file:///local".into())));
+        }
+
+        let (reference, qualifier) = redact("git+file:///repo?branch=topic#123#abc123");
+        assert_eq!(reference, "git:auditable-extract@0.3.2#abc123");
+        assert_eq!(
+            qualifier,
+            Some(("vcs_url", "git+file:///local@abc123".into()))
+        );
+    }
+
+    fn id(s: &str) -> PackageId {
+        PackageId { repr: s.into() }
+    }
+
+    // Cargo normalizes both aliases to `copy_one`. The extra edge from
+    // `parent` to the normal copy makes a swap visible in the output graph.
+    fn collision_graph(normal: &str, build: &str) -> (PackageRefs, Dependencies) {
+        use serde_json::json;
+
+        let nodes = json!([
+            {"id": "root", "dependencies": [], "deps": [
+                {"name": "copy_one", "pkg": normal, "dep_kinds": [{"kind": "normal"}]},
+                {"name": "copy_one", "pkg": build, "dep_kinds": [{"kind": "build"}]},
+                {"name": "parent", "pkg": "parent"},
+            ]},
+            {"id": "parent", "dependencies": [], "deps": [{"name": "shared", "pkg": normal}]},
+            {"id": normal, "dependencies": []},
+            {"id": build, "dependencies": []},
+        ]);
+        let mut resolve = index_resolve(serde_json::from_value(nodes).unwrap());
+        let template: Package =
+            serde_json::from_str(include_str!("../tests/fixtures/workspace_package.json")).unwrap();
+        let mut packages = PackageMap::new();
+        for node in resolve.values_mut() {
+            node.dependencies = node.deps.iter().map(|dep| dep.pkg.clone()).collect();
+
+            let key = node.id.repr.as_str();
+            let shared = key == normal || key == build;
+            let mut pkg = template.clone();
+            pkg.id = node.id.clone();
+            pkg.name = if shared { "shared" } else { key }.parse().unwrap();
+            pkg.source = shared.then(|| cargo_metadata::Source {
+                repr: format!("git+file:///{key}#abc123"),
+            });
+            packages.insert(pkg.id.clone(), pkg);
+        }
+
+        let workspace = Utf8Path::new("/workspace");
+        let refs = assign_package_refs(&id("root"), &packages, &resolve, workspace, true);
+        let edges = create_dependencies(&resolve, &refs, true);
+        (refs, edges)
+    }
+
+    #[test]
+    fn colliding_refs_preserve_dependency_edges() {
+        let (refs, deps) = collision_graph("a", "z");
+        let reference = |key: &str| refs[&id(key)].0.as_str();
+        let edges: HashMap<_, _> = deps
+            .0
+            .into_iter()
+            .map(|dep| (dep.dependency_ref, dep.dependencies))
+            .collect();
+
+        let mut copies = [reference("a"), reference("z")];
+        copies.sort();
+        assert_eq!(copies[1], format!("{}:2", copies[0]));
+        assert_eq!(
+            edges[reference("root")],
+            [copies[0], copies[1], reference("parent")]
+        );
+        assert_eq!(edges[reference("parent")], [reference("a")]);
+    }
+
+    #[test]
+    fn colliding_sibling_refs_survive_source_relocation() {
+        let (_, before) = collision_graph("a", "z");
+        let (_, after) = collision_graph("z", "a");
+        assert_eq!(before, after);
+    }
 
     #[test]
     fn it_should_parse_authors_without_losing_malformed_entries() {
