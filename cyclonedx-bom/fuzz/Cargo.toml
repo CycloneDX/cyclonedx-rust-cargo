@@ -1,0 +1,32 @@
+[package]
+name = "cyclonedx-bom-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.cyclonedx-bom]
+path = ".."
+
+# Keep the fuzz crate out of the main workspace.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "parse_json"
+path = "fuzz_targets/parse_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_xml"
+path = "fuzz_targets/parse_xml.rs"
+test = false
+doc = false
+bench = false
