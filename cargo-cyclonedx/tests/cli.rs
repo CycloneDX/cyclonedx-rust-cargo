@@ -364,6 +364,66 @@ fn assert_package_authors(component: &Value, version: SpecVersion) {
     }
 }
 
+/// `--target` must win over `CARGO_BUILD_TARGET`, like it does in Cargo itself
+#[test]
+fn target_flag_overrides_env_var() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp_dir = assert_fs::TempDir::new()?;
+    tmp_dir.child("src/main.rs").write_str("fn main() {}")?;
+    tmp_dir.child("Cargo.toml").write_str(
+        r#"
+        [package]
+        name = "test"
+        version = "0.0.0"
+
+        [target.'cfg(unix)'.dependencies]
+        unix-only = { path = "unix-only" }
+
+        [target.'cfg(windows)'.dependencies]
+        windows-only = { path = "windows-only" }
+        "#,
+    )?;
+    for name in ["unix-only", "windows-only"] {
+        let dependency = tmp_dir.child(name);
+        dependency.child("src/lib.rs").touch()?;
+        dependency.child("Cargo.toml").write_str(&format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.0.0\"\n"
+        ))?;
+    }
+
+    let components = |target_args: &[&str]| -> Result<Vec<String>, Box<dyn std::error::Error>> {
+        Command::new(assert_cmd::cargo_bin!())
+            .current_dir(tmp_dir.path())
+            .env("CARGO_BUILD_TARGET", "x86_64-pc-windows-msvc")
+            .args(["cyclonedx", "--format=json", "--override-filename=bom"])
+            .args(target_args)
+            .assert()
+            .success();
+        let bom: Value = serde_json::from_slice(&std::fs::read(tmp_dir.child("bom.json"))?)?;
+        let mut names: Vec<String> = bom["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|component| component["name"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        Ok(names)
+    };
+
+    assert_eq!(components(&[])?, ["windows-only"]);
+    assert_eq!(
+        components(&["--target=x86_64-unknown-linux-gnu"])?,
+        ["unix-only"]
+    );
+    assert_eq!(
+        components(&["--target=all"])?,
+        ["unix-only", "windows-only"]
+    );
+
+    tmp_dir.close()?;
+
+    Ok(())
+}
+
 fn make_temp_rust_project() -> Result<assert_fs::TempDir, assert_fs::fixture::FixtureError> {
     let tmp_dir = assert_fs::TempDir::new()?;
     tmp_dir.child("src/main.rs").touch()?;
