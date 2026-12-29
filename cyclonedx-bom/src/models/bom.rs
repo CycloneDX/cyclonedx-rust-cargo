@@ -339,6 +339,11 @@ impl Validate for Bom {
         context.add_struct_option("citations", self.citations.as_ref(), version);
         context.add_struct_option("declarations", self.declarations.as_ref(), version);
         context.add_struct_option("definitions", self.definitions.as_ref(), version);
+        context.add_list_option("formulation", self.formulation.as_ref(), |formula| {
+            formula.validate_version(version)
+        });
+        context.add_struct_option("annotations", self.annotations.as_ref(), version);
+        context.add_struct_option("signature", self.signature.as_ref(), version);
 
         // To keep track of all Bom references inside.
         let mut bom_refs = BomReferencesContext::default();

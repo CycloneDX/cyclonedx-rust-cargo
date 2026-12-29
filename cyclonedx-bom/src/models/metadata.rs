@@ -142,6 +142,8 @@ impl Validate for Metadata {
             .add_struct_option("component", self.component.as_ref(), version)
             .add_struct_option("manufacture", self.manufacture.as_ref(), version)
             .add_struct_option("supplier", self.supplier.as_ref(), version)
+            .add_struct_option("manufacturer", self.manufacturer.as_ref(), version)
+            .add_struct_option("lifecycles", self.lifecycles.as_ref(), version)
             .add_list("licenses", self.licenses.as_ref(), |license| {
                 license.validate_version(version)
             })

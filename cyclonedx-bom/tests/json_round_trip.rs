@@ -238,6 +238,75 @@ fn licensing_with_only_some_fields() {
     }
 }
 
+#[test]
+fn bom_validation_visits_every_top_level_section() {
+    use cyclonedx_bom::validation::Validate;
+
+    let invalid = [
+        (
+            "metadata lifecycles",
+            json!({ "metadata": { "lifecycles": [{ "phase": "bogus" }] } }),
+        ),
+        (
+            "metadata manufacturer",
+            json!({ "metadata": { "manufacturer": { "url": ["not a url"] } } }),
+        ),
+        (
+            "formulation",
+            json!({ "formulation": [{ "components": [{ "type": "library", "name": "x", "purl": "not a purl" }] }] }),
+        ),
+        (
+            "annotations",
+            json!({ "annotations": [{
+                "subjects": [], "annotator": { "organization": { "name": "Acme" } },
+                "timestamp": "yesterday", "text": "note"
+            }] }),
+        ),
+        (
+            "signature",
+            json!({ "signature": { "algorithm": "bogus", "value": "abc" } }),
+        ),
+    ];
+    for (section, body) in invalid {
+        let version = SpecVersion::V1_6;
+        let bom = Bom::parse_json_value_with_version(wrap(version, body), version)
+            .unwrap_or_else(|e| panic!("{section} should parse: {e:?}"));
+        assert!(
+            !bom.validate_version(version).passed(),
+            "{section} should be validated"
+        );
+    }
+}
+
+#[test]
+fn multi_line_free_text_passes_validation() {
+    use cyclonedx_bom::validation::Validate;
+
+    let text = "First line\nSecond line\twith a tab";
+    for version in V1_4_AND_LATER {
+        let input = wrap(
+            version,
+            json!({
+                "components": [{
+                    "type": "library",
+                    "name": "library",
+                    "description": text,
+                    "copyright": text,
+                    "pedigree": {
+                        "commits": [{ "message": text }],
+                        "patches": [{ "type": "backport", "resolves": [{ "type": "defect", "description": text }] }]
+                    }
+                }],
+                "services": [{ "name": "service", "description": text }]
+            }),
+        );
+        validate_json_with_schema(&input, version).expect("input should be schema-valid");
+        let bom = Bom::parse_json_value_with_version(input, version).unwrap();
+        let result = bom.validate_version(version);
+        assert!(result.passed(), "{version}: {result:?}");
+    }
+}
+
 const V1_4_AND_LATER: [SpecVersion; 4] = [
     SpecVersion::V1_4,
     SpecVersion::V1_5,

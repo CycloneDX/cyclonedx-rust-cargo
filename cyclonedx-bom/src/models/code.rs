@@ -44,7 +44,6 @@ impl Validate for Commit {
             .add_field_option("url", self.url.as_ref(), validate_uri)
             .add_struct_option("author", self.author.as_ref(), version)
             .add_struct_option("committer", self.committer.as_ref(), version)
-            .add_field_option("message", self.message.as_ref(), validate_normalized_string)
             .into()
     }
 }
@@ -112,11 +111,6 @@ impl Validate for Issue {
             )
             .add_field_option("id", self.id.as_ref(), validate_normalized_string)
             .add_field_option("name", self.name.as_ref(), validate_normalized_string)
-            .add_field_option(
-                "description",
-                self.description.as_ref(),
-                validate_normalized_string,
-            )
             .add_struct_option("source", self.source.as_ref(), version)
             .add_list_option("references", self.references.as_ref(), validate_uri)
             .into()
@@ -318,7 +312,6 @@ mod test {
                                 validation::field("email", "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"),
                             ]
                         ),
-                        validation::field("message", "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n")
                     ]
                 )]
             )
@@ -411,7 +404,6 @@ mod test {
                                     validation::field("issue_type", "Unknown issue classification"),
                                     validation::field("id", "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"),
                                     validation::field("name", "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"),
-                                    validation::field("description", "NormalizedString contains invalid characters \\r \\n \\t or \\r\\n"),
                                     validation::r#struct(
                                         "source",
                                         vec![

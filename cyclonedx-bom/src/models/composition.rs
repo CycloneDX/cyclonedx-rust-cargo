@@ -62,16 +62,21 @@ pub fn validate_aggregate_type(
     aggregate_type: &AggregateType,
     version: SpecVersion,
 ) -> Result<(), ValidationError> {
-    if version <= SpecVersion::V1_4 {
-        if AggregateType::IncompleteFirstPartyProprietaryOnly < *aggregate_type {
-            return Err("Unknown aggregate type".into());
+    match aggregate_type {
+        AggregateType::UnknownAggregateType(_) => Err("Unknown aggregate type".into()),
+        AggregateType::IncompleteFirstPartyProprietaryOnly
+        | AggregateType::IncompleteFirstPartyOpensourceOnly
+        | AggregateType::IncompleteThirdPartyProprietaryOnly
+        | AggregateType::IncompleteThirdPartyOpensourceOnly
+            if version < SpecVersion::V1_5 =>
+        {
+            Err(
+                format!("Aggregate type '{aggregate_type}' requires spec version 1.5 or later")
+                    .into(),
+            )
         }
-    } else if version <= SpecVersion::V1_5
-        && matches!(aggregate_type, AggregateType::UnknownAggregateType(_))
-    {
-        return Err(ValidationError::new("Unknown aggregate type"));
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, strum::Display)]
@@ -180,5 +185,23 @@ mod test {
                 )]
             )
         );
+    }
+
+    #[test]
+    fn it_should_gate_aggregate_types_by_version() {
+        let proprietary = AggregateType::IncompleteFirstPartyProprietaryOnly;
+        assert!(validate_aggregate_type(&proprietary, SpecVersion::V1_4).is_err());
+        assert!(validate_aggregate_type(&proprietary, SpecVersion::V1_5).is_ok());
+        assert!(validate_aggregate_type(&AggregateType::NotSpecified, SpecVersion::V1_3).is_ok());
+
+        let unknown = AggregateType::new_unchecked("bogus");
+        for version in [
+            SpecVersion::V1_3,
+            SpecVersion::V1_5,
+            SpecVersion::V1_6,
+            SpecVersion::V1_7,
+        ] {
+            assert!(validate_aggregate_type(&unknown, version).is_err());
+        }
     }
 }
