@@ -374,3 +374,31 @@ fn make_temp_rust_project() -> Result<assert_fs::TempDir, assert_fs::fixture::Fi
 
     Ok(tmp_dir)
 }
+
+/// `--describe=binaries` on a crate without any binary used to write nothing and say nothing.
+#[test]
+fn describe_binaries_without_binaries_warns() -> Result<(), Box<dyn std::error::Error>> {
+    let tmp_dir = assert_fs::TempDir::new()?;
+    tmp_dir.child("src/lib.rs").touch()?;
+    tmp_dir.child("Cargo.toml").write_str(
+        r#"[package]
+name = "libonly"
+version = "0.0.0"
+edition = "2021"
+"#,
+    )?;
+
+    let mut cmd = Command::new(assert_cmd::cargo_bin!());
+    cmd.current_dir(tmp_dir.path())
+        .arg("cyclonedx")
+        .arg("--describe=binaries");
+
+    cmd.assert()
+        .success()
+        .stderr(predicate::str::contains("no SBOM was written for libonly"));
+    assert!(!tmp_dir.child("libonly.cdx.xml").exists());
+
+    tmp_dir.close()?;
+
+    Ok(())
+}
