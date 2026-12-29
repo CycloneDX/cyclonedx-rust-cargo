@@ -905,7 +905,7 @@ impl GeneratedSbom {
                 Self::write_to_file(self.bom, &path, &self.sbom_config)
             }
             pattern @ (Describe::Binaries | Describe::AllCargoTargets) => {
-                let mut written = 0usize;
+                let mut written: usize = 0;
                 for (sbom, target_kind) in
                     Self::per_artifact_sboms(&self.bom, &self.target_kinds, pattern)
                 {
@@ -919,7 +919,7 @@ impl GeneratedSbom {
                 }
                 if written == 0 {
                     let wanted = match pattern {
-                        Describe::Binaries => "binary or cdylib target",
+                        Describe::Binaries => "binary or cdylib targets",
                         _ => "cargo target",
                     };
                     log::warn!(
