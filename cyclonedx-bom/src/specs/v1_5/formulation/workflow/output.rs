@@ -223,11 +223,37 @@ impl FromXml for Output {
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged, rename_all_fields = "camelCase")]
+#[serde(
+    untagged,
+    rename_all_fields = "camelCase",
+    try_from = "RequiredOutputFieldJson"
+)]
 pub(crate) enum RequiredOutputField {
     Resource { resource: ResourceReference },
     EnvironmentVars { environment_vars: EnvironmentVars },
     Data { data: Attachment },
+}
+
+/// Every arm of the output `oneOf`, so that exactly one can be required
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RequiredOutputFieldJson {
+    resource: Option<ResourceReference>,
+    environment_vars: Option<EnvironmentVars>,
+    data: Option<Attachment>,
+}
+
+impl TryFrom<RequiredOutputFieldJson> for RequiredOutputField {
+    type Error = &'static str;
+
+    fn try_from(other: RequiredOutputFieldJson) -> Result<Self, Self::Error> {
+        match (other.resource, other.environment_vars, other.data) {
+            (Some(resource), None, None) => Ok(Self::Resource { resource }),
+            (None, Some(environment_vars), None) => Ok(Self::EnvironmentVars { environment_vars }),
+            (None, None, Some(data)) => Ok(Self::Data { data }),
+            _ => Err("an output needs exactly one of `resource`, `environmentVars`, `data`"),
+        }
+    }
 }
 
 #[cfg(test)]

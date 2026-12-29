@@ -19,7 +19,10 @@
 use std::convert::TryFrom;
 
 use thiserror::Error;
-use time::{format_description::well_known::Iso8601, OffsetDateTime};
+use time::{
+    format_description::well_known::{Iso8601, Rfc3339},
+    OffsetDateTime,
+};
 
 use crate::validation::ValidationError;
 
@@ -41,8 +44,15 @@ use crate::validation::ValidationError;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DateTime(pub(crate) String);
 
+/// Accepts ISO 8601 date-times, and RFC 3339 ones too, which allows a lowercase `t` and `z`
+/// (JSON schema's `date-time` format is RFC 3339).
+fn parse_date_time(value: &str) -> Result<OffsetDateTime, time::error::Parse> {
+    OffsetDateTime::parse(value, &Iso8601::DEFAULT)
+        .or_else(|error| OffsetDateTime::parse(value, &Rfc3339).map_err(|_| error))
+}
+
 pub fn validate_date_time(date_time: &DateTime) -> Result<(), ValidationError> {
-    if OffsetDateTime::parse(&date_time.0, &Iso8601::DEFAULT).is_err() {
+    if parse_date_time(&date_time.0).is_err() {
         return Err("DateTime does not conform to ISO 8601".into());
     }
     Ok(())
@@ -61,7 +71,7 @@ impl TryFrom<String> for DateTime {
     type Error = DateTimeError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
-        match OffsetDateTime::parse(&value, &Iso8601::DEFAULT) {
+        match parse_date_time(&value) {
             Ok(_) => Ok(Self(value)),
             Err(e) => Err(DateTimeError::InvalidDateTime(format!(
                 "DateTime does not conform to ISO 8601: {}",
@@ -114,5 +124,20 @@ mod test {
             validation_result,
             Err("DateTime does not conform to ISO 8601".into()),
         );
+    }
+
+    #[test]
+    fn it_should_accept_lowercase_rfc_3339_separators() {
+        for value in [
+            "2024-01-01t12:00:00z",
+            "2024-01-01T12:00:00z",
+            "2024-01-01t12:00:00+02:00",
+        ] {
+            assert!(
+                validate_date_time(&DateTime(value.to_string())).is_ok(),
+                "{value}"
+            );
+        }
+        assert!(validate_date_time(&DateTime("2024-01-01 12:00:00".to_string())).is_err());
     }
 }
